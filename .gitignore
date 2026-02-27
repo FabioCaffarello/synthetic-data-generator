@@ -1,0 +1,40 @@
+# Rust
+target/
+**/*.rs.bk
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Environment files
+.env
+.env.local
+
+# Benchmark results
+/benches/results/
+
+# Coverage reports
+/coverage/
+
+# Temporary files
+/tmp/
+/temp/
+
+# Generated output data
+output/
+
+# AI context cache
+.context/cache/
+.claude/
+
+# Database files
+*.db
