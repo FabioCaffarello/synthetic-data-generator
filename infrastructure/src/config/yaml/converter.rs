@@ -255,56 +255,56 @@ pub fn convert_distribution(dist_config: &DistributionConfig) -> Result<Distribu
         "uniform" => Ok(Distribution::Uniform),
         "normal" | "gaussian" => {
             let mean = dist_config.mean.ok_or_else(|| CoreError::Configuration {
-                source: anyhow::anyhow!("Normal distribution requires 'mean' parameter"),
+                message: "Normal distribution requires 'mean' parameter".to_string(),
             })?;
             let std_dev = dist_config
                 .std_dev
                 .ok_or_else(|| CoreError::Configuration {
-                    source: anyhow::anyhow!("Normal distribution requires 'std_dev' parameter"),
+                    message: "Normal distribution requires 'std_dev' parameter".to_string(),
                 })?;
             Ok(Distribution::Normal { mean, std_dev })
         }
         "lognormal" | "log_normal" => {
             let mean = dist_config.mean.ok_or_else(|| CoreError::Configuration {
-                source: anyhow::anyhow!("LogNormal distribution requires 'mean' parameter"),
+                message: "LogNormal distribution requires 'mean' parameter".to_string(),
             })?;
             let std_dev = dist_config
                 .std_dev
                 .ok_or_else(|| CoreError::Configuration {
-                    source: anyhow::anyhow!("LogNormal distribution requires 'std_dev' parameter"),
+                    message: "LogNormal distribution requires 'std_dev' parameter".to_string(),
                 })?;
             Ok(Distribution::LogNormal { mean, std_dev })
         }
         "exponential" => {
             let lambda = dist_config.lambda.ok_or_else(|| CoreError::Configuration {
-                source: anyhow::anyhow!("Exponential distribution requires 'lambda' parameter"),
+                message: "Exponential distribution requires 'lambda' parameter".to_string(),
             })?;
             Ok(Distribution::Exponential { lambda })
         }
         "poisson" => {
             let lambda = dist_config.lambda.ok_or_else(|| CoreError::Configuration {
-                source: anyhow::anyhow!("Poisson distribution requires 'lambda' parameter"),
+                message: "Poisson distribution requires 'lambda' parameter".to_string(),
             })?;
             Ok(Distribution::Poisson { lambda })
         }
         "binomial" => {
             let n = dist_config.n.ok_or_else(|| CoreError::Configuration {
-                source: anyhow::anyhow!("Binomial distribution requires 'n' parameter"),
+                message: "Binomial distribution requires 'n' parameter".to_string(),
             })? as u64;
             let p = dist_config.p.ok_or_else(|| CoreError::Configuration {
-                source: anyhow::anyhow!("Binomial distribution requires 'p' parameter"),
+                message: "Binomial distribution requires 'p' parameter".to_string(),
             })?;
             Ok(Distribution::Binomial { n, p })
         }
         "zipf" => {
             let n = dist_config.n.ok_or_else(|| CoreError::Configuration {
-                source: anyhow::anyhow!("Zipf distribution requires 'n' parameter"),
+                message: "Zipf distribution requires 'n' parameter".to_string(),
             })? as u64;
             let exponent = dist_config.p.unwrap_or(1.0);
             Ok(Distribution::Zipf { n, exponent })
         }
         other => Err(CoreError::Configuration {
-            source: anyhow::anyhow!("Unknown distribution type: '{}'", other),
+            message: format!("Unknown distribution type: '{}'", other),
         }),
     }
 }
@@ -329,14 +329,12 @@ pub fn convert_correlation(corr_config: &CorrelationConfig) -> Result<FieldCorre
                 .params
                 .as_ref()
                 .ok_or_else(|| CoreError::Configuration {
-                    source: anyhow::anyhow!(
-                        "Categorical correlation requires 'params' with 'mapping'"
-                    ),
+                    message: "Categorical correlation requires 'params' with 'mapping'".to_string(),
                 })?;
             let mapping_value = params
                 .get("mapping")
                 .ok_or_else(|| CoreError::Configuration {
-                    source: anyhow::anyhow!("Categorical correlation requires 'mapping' in params"),
+                    message: "Categorical correlation requires 'mapping' in params".to_string(),
                 })?;
 
             let mut mapping = std::collections::HashMap::new();
@@ -390,7 +388,7 @@ pub fn convert_correlation(corr_config: &CorrelationConfig) -> Result<FieldCorre
         }
         other => {
             return Err(CoreError::Configuration {
-                source: anyhow::anyhow!("Unknown correlation type: '{}'", other),
+                message: format!("Unknown correlation type: '{}'", other),
             });
         }
     };
@@ -446,7 +444,7 @@ pub fn convert_temporal(temporal_config: &TemporalConfig) -> Result<TemporalPatt
             Ok(TemporalPattern::WeekdayWeighted { weights })
         }
         other => Err(CoreError::Configuration {
-            source: anyhow::anyhow!("Unknown temporal pattern: '{}'", other),
+            message: format!("Unknown temporal pattern: '{}'", other),
         }),
     }
 }
@@ -482,7 +480,7 @@ fn convert_default_strategy(config: &DefaultStrategyConfig) -> Result<DefaultStr
             "generate" => Ok(DefaultStrategy::Generate),
             "current_timestamp" | "now" => Ok(DefaultStrategy::CurrentTimestamp),
             other => Err(CoreError::Configuration {
-                source: anyhow::anyhow!("Unknown default strategy: '{}'", other),
+                message: format!("Unknown default strategy: '{}'", other),
             }),
         },
         DefaultStrategyConfig::Counter { start, step } => Ok(DefaultStrategy::Counter {

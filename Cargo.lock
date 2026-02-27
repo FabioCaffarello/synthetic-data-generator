@@ -3060,7 +3060,6 @@ dependencies = [
 name = "synthetic_data_core"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "async-trait",
  "chrono",
  "criterion",
@@ -3080,7 +3079,6 @@ dependencies = [
 name = "synthetic_data_infrastructure"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "apache-avro",
  "arrow",
  "async-trait",

@@ -68,12 +68,12 @@ impl DataExporterPort for JsonExporter {
         } else {
             serde_json::to_string(&json_value)
         }
-        .map_err(|e| CoreError::Configuration {
-            source: anyhow::anyhow!("Failed to serialize JSON: {}", e),
+        .map_err(|e| CoreError::Export {
+            message: format!("Failed to serialize JSON: {}", e),
         })?;
 
-        fs::write(output_path, json_string.as_bytes()).map_err(|e| CoreError::Configuration {
-            source: anyhow::anyhow!("Failed to write JSON file: {}", e),
+        fs::write(output_path, json_string.as_bytes()).map_err(|e| CoreError::Export {
+            message: format!("Failed to write JSON file: {}", e),
         })?;
 
         let file_size = fs::metadata(output_path).map(|m| m.len()).unwrap_or(0);
@@ -82,14 +82,12 @@ impl DataExporterPort for JsonExporter {
         let default_schema_path = format!("{}.schema.json", output_path);
         let final_schema_path = schema_path.unwrap_or(&default_schema_path);
         let schema_string =
-            serde_json::to_string_pretty(&json_schema).map_err(|e| CoreError::Configuration {
-                source: anyhow::anyhow!("Failed to serialize JSON Schema: {}", e),
+            serde_json::to_string_pretty(&json_schema).map_err(|e| CoreError::Export {
+                message: format!("Failed to serialize JSON Schema: {}", e),
             })?;
 
-        fs::write(final_schema_path, schema_string.as_bytes()).map_err(|e| {
-            CoreError::Configuration {
-                source: anyhow::anyhow!("Failed to write JSON Schema file: {}", e),
-            }
+        fs::write(final_schema_path, schema_string.as_bytes()).map_err(|e| CoreError::Export {
+            message: format!("Failed to write JSON Schema file: {}", e),
         })?;
 
         Ok(ExportResult {

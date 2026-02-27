@@ -49,7 +49,7 @@ pub struct DataSet {
 /// Uses HashMap for large schemas (>=10 fields) for O(1) lookup.
 #[derive(Debug, Clone)]
 pub enum Fields {
-    /// Small schema: Vec<Option<DataValue>> - O(1) direct access by index!
+    /// Small schema: `Vec<Option<DataValue>>` - O(1) direct access by index!
     /// **RADICAL**: Direct values instead of Arc - zero atomic operations!
     /// Index corresponds directly to field position in schema.
     /// None means field is not set (optional fields).
@@ -65,12 +65,12 @@ pub enum Fields {
 /// **CRITICAL OPTIMIZATION**: Instead of cloning Arc for field_names in each DataRow,
 /// we use a shared context. This eliminates 2M atomic operations for 1M rows!
 ///
-/// **ULTRA-OPTIMIZATION**: Uses Arc<String> for field_names to enable sharing without cloning
+/// **ULTRA-OPTIMIZATION**: Uses `Arc<String>` for field_names to enable sharing without cloning
 /// for HashMap keys in large schemas!
 #[derive(Debug, Clone)]
 pub struct GenerationContext {
     /// Field names for index-to-name conversion (only needed for Small schemas)
-    /// **ULTRA-OPTIMIZED**: Arc<String> enables sharing without cloning for HashMap keys!
+    /// **ULTRA-OPTIMIZED**: `Arc<String>` enables sharing without cloning for HashMap keys!
     pub field_names: Arc<Vec<String>>,
 
     /// Cache for name-to-index lookup (O(1) instead of linear search)

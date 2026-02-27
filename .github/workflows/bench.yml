@@ -1,0 +1,126 @@
+name: Benchmarks
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  pull-requests: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  benchmark:
+    name: Criterion Benchmarks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-bench-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bench-
+
+      # Run benchmarks and capture output
+      - name: Run generation benchmarks
+        run: cargo bench -p synthetic_data_infrastructure --bench generation -- --output-format bencher 2>&1 | tee bench_generation.txt
+
+      - name: Run export benchmarks
+        run: cargo bench -p synthetic_data_infrastructure --bench export -- --output-format bencher 2>&1 | tee bench_export.txt
+
+      # Compare against baseline on main branch
+      - name: Checkout baseline (main)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: baseline
+
+      - name: Run baseline benchmarks
+        working-directory: baseline
+        run: |
+          cargo bench -p synthetic_data_infrastructure --bench generation -- --output-format bencher 2>&1 | tee ../bench_generation_baseline.txt || true
+          cargo bench -p synthetic_data_infrastructure --bench export -- --output-format bencher 2>&1 | tee ../bench_export_baseline.txt || true
+
+      - name: Compare and comment
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+
+            function parseBencher(text) {
+              const results = {};
+              for (const line of text.split('\n')) {
+                const m = line.match(/^test\s+(\S+)\s+.*\s+(\d[\d,]*)\s+ns\/iter/);
+                if (m) {
+                  results[m[1]] = parseInt(m[2].replace(/,/g, ''));
+                }
+              }
+              return results;
+            }
+
+            let body = '## Benchmark Results\n\n';
+            const files = [
+              { name: 'Generation', pr: 'bench_generation.txt', base: 'bench_generation_baseline.txt' },
+              { name: 'Export', pr: 'bench_export.txt', base: 'bench_export_baseline.txt' },
+            ];
+
+            let hasRegression = false;
+
+            for (const { name, pr, base } of files) {
+              const prText = fs.existsSync(pr) ? fs.readFileSync(pr, 'utf8') : '';
+              const baseText = fs.existsSync(base) ? fs.readFileSync(base, 'utf8') : '';
+              const prResults = parseBencher(prText);
+              const baseResults = parseBencher(baseText);
+
+              body += `### ${name}\n\n`;
+              body += '| Benchmark | Baseline (ns) | PR (ns) | Change |\n';
+              body += '|-----------|--------------|---------|--------|\n';
+
+              for (const [bench, prNs] of Object.entries(prResults)) {
+                const baseNs = baseResults[bench];
+                if (baseNs) {
+                  const pct = ((prNs - baseNs) / baseNs * 100).toFixed(1);
+                  const icon = pct > 10 ? '🔴' : pct > 5 ? '🟡' : '🟢';
+                  if (pct > 10) hasRegression = true;
+                  body += `| ${bench} | ${baseNs.toLocaleString()} | ${prNs.toLocaleString()} | ${icon} ${pct}% |\n`;
+                } else {
+                  body += `| ${bench} | — | ${prNs.toLocaleString()} | new |\n`;
+                }
+              }
+              body += '\n';
+            }
+
+            if (hasRegression) {
+              body += '> **Warning:** Benchmark regression >10% detected. Please investigate.\n';
+            }
+
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            const existing = comments.find(c => c.body.startsWith('## Benchmark Results'));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }

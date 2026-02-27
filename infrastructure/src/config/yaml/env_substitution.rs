@@ -30,7 +30,7 @@ pub fn substitute_env_vars(content: &str) -> Result<String> {
                 }
             })
             .map_err(|_| CoreError::Configuration {
-                source: anyhow::anyhow!(
+                message: format!(
                     "Environment variable '{}' is not set and no default value provided",
                     var_name
                 ),

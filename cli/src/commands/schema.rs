@@ -51,14 +51,13 @@ impl SchemaCommand {
                 .clone()
                 .unwrap_or_else(|| PathBuf::from(format!("{}.json", schema_config.name)));
 
-            let json_string = serde_json::to_string_pretty(&json_schema).map_err(|e| {
-                CoreError::Configuration {
-                    source: anyhow::anyhow!("Failed to serialize JSON Schema: {}", e),
-                }
-            })?;
+            let json_string =
+                serde_json::to_string_pretty(&json_schema).map_err(|e| CoreError::Export {
+                    message: format!("Failed to serialize JSON Schema: {}", e),
+                })?;
 
-            fs::write(&output_path, json_string).map_err(|e| CoreError::Configuration {
-                source: anyhow::anyhow!("Failed to write JSON Schema file: {}", e),
+            fs::write(&output_path, json_string).map_err(|e| CoreError::Export {
+                message: format!("Failed to write JSON Schema file: {}", e),
             })?;
 
             println!("  JSON Schema generated: {}", output_path.display());

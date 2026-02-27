@@ -11,7 +11,7 @@ use synthetic_data_core::{config::GenerationConfig, CoreError, Result};
 /// Parse YAML configuration from a file path
 pub fn parse_from_file<P: AsRef<Path>>(path: P) -> Result<GenerationConfig> {
     let content = fs::read_to_string(path.as_ref()).map_err(|e| CoreError::Configuration {
-        source: anyhow::anyhow!("Failed to read configuration file: {}", e),
+        message: format!("Failed to read configuration file: {}", e),
     })?;
 
     parse_from_str(&content)
@@ -25,7 +25,7 @@ pub fn parse_from_str(content: &str) -> Result<GenerationConfig> {
     // Parse YAML
     let config: GenerationConfig =
         serde_yaml::from_str(&substituted).map_err(|e| CoreError::Configuration {
-            source: anyhow::anyhow!("Failed to parse YAML: {}", e),
+            message: format!("Failed to parse YAML: {}", e),
         })?;
 
     Ok(config)
@@ -36,14 +36,14 @@ pub fn parse_from_str(content: &str) -> Result<GenerationConfig> {
 /// Supports `!include` directive to include other YAML files
 pub fn parse_with_includes<P: AsRef<Path>>(path: P) -> Result<GenerationConfig> {
     let content = fs::read_to_string(path.as_ref()).map_err(|e| CoreError::Configuration {
-        source: anyhow::anyhow!("Failed to read configuration file: {}", e),
+        message: format!("Failed to read configuration file: {}", e),
     })?;
 
     let base_dir = path
         .as_ref()
         .parent()
         .ok_or_else(|| CoreError::Configuration {
-            source: anyhow::anyhow!("Cannot determine base directory for includes"),
+            message: "Cannot determine base directory for includes".to_string(),
         })?;
 
     let processed = process_includes(&content, base_dir)?;
@@ -67,7 +67,7 @@ fn process_includes(content: &str, base_dir: &Path) -> Result<String> {
 
             let included_content =
                 fs::read_to_string(&full_path).map_err(|e| CoreError::Configuration {
-                    source: anyhow::anyhow!(
+                    message: format!(
                         "Failed to read included file '{}': {}",
                         full_path.display(),
                         e

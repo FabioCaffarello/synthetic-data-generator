@@ -449,40 +449,40 @@ impl GenerationConfig {
         // Validate memory limits
         if self.max_memory_bytes == 0 {
             return Err(crate::CoreError::Configuration {
-                source: anyhow::anyhow!("max_memory_bytes must be greater than 0"),
+                message: "max_memory_bytes must be greater than 0".to_string(),
             });
         }
 
         if self.max_memory_bytes > 1024 * 1024 * 1024 * 1024 {
             // 1TB
             return Err(crate::CoreError::Configuration {
-                source: anyhow::anyhow!("max_memory_bytes exceeds maximum allowed (1TB)"),
+                message: "max_memory_bytes exceeds maximum allowed (1TB)".to_string(),
             });
         }
 
         // Validate thread count
         if self.worker_threads == 0 {
             return Err(crate::CoreError::Configuration {
-                source: anyhow::anyhow!("worker_threads must be greater than 0"),
+                message: "worker_threads must be greater than 0".to_string(),
             });
         }
 
         if self.worker_threads > 128 {
             return Err(crate::CoreError::Configuration {
-                source: anyhow::anyhow!("worker_threads exceeds maximum allowed (128)"),
+                message: "worker_threads exceeds maximum allowed (128)".to_string(),
             });
         }
 
         // Validate batch size
         if self.batch_size == 0 {
             return Err(crate::CoreError::Configuration {
-                source: anyhow::anyhow!("batch_size must be greater than 0"),
+                message: "batch_size must be greater than 0".to_string(),
             });
         }
 
         if self.batch_size > 1_000_000 {
             return Err(crate::CoreError::Configuration {
-                source: anyhow::anyhow!("batch_size exceeds maximum allowed (1,000,000)"),
+                message: "batch_size exceeds maximum allowed (1,000,000)".to_string(),
             });
         }
 
@@ -491,7 +491,7 @@ impl GenerationConfig {
             || self.quality_thresholds.min_quality_score > 1.0
         {
             return Err(crate::CoreError::Configuration {
-                source: anyhow::anyhow!("min_quality_score must be between 0.0 and 1.0"),
+                message: "min_quality_score must be between 0.0 and 1.0".to_string(),
             });
         }
 
@@ -499,7 +499,7 @@ impl GenerationConfig {
             || self.quality_thresholds.max_null_percentage > 1.0
         {
             return Err(crate::CoreError::Configuration {
-                source: anyhow::anyhow!("max_null_percentage must be between 0.0 and 1.0"),
+                message: "max_null_percentage must be between 0.0 and 1.0".to_string(),
             });
         }
 
@@ -507,20 +507,20 @@ impl GenerationConfig {
             || self.quality_thresholds.min_type_consistency > 1.0
         {
             return Err(crate::CoreError::Configuration {
-                source: anyhow::anyhow!("min_type_consistency must be between 0.0 and 1.0"),
+                message: "min_type_consistency must be between 0.0 and 1.0".to_string(),
             });
         }
 
         // Validate export settings
         if self.export_settings.csv_delimiter.is_empty() {
             return Err(crate::CoreError::Configuration {
-                source: anyhow::anyhow!("csv_delimiter cannot be empty"),
+                message: "csv_delimiter cannot be empty".to_string(),
             });
         }
 
         if self.export_settings.max_file_size_bytes == 0 {
             return Err(crate::CoreError::Configuration {
-                source: anyhow::anyhow!("max_file_size_bytes must be greater than 0"),
+                message: "max_file_size_bytes must be greater than 0".to_string(),
             });
         }
 
