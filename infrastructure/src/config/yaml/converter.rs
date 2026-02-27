@@ -8,7 +8,8 @@ use synthetic_data_core::domain::distributions::{
     CorrelationType, Distribution, FieldCorrelation, TemporalPattern,
 };
 use synthetic_data_core::domain::value_objects::{
-    FieldConstraint, FieldType, JsonSchema as DomainJsonSchema, StringPattern, UuidVersion,
+    DefaultStrategy, FieldConstraint, FieldType, JsonSchema as DomainJsonSchema, StringPattern,
+    UuidVersion,
 };
 use synthetic_data_core::{config::*, domain::*, CoreError, Result};
 
@@ -40,12 +41,18 @@ pub fn convert_config_to_schema(yaml_config: &SchemaConfig) -> Result<DataSchema
             constraints.push(FieldConstraint::NotNull);
         }
 
+        let default = field_config
+            .default
+            .as_ref()
+            .map(convert_default_strategy)
+            .transpose()?;
+
         let field_def = FieldDefinition {
             name: field_config.name.clone(),
             field_type,
             constraints,
             required: field_config.required.unwrap_or(false),
-            default: None, // TODO: Convert default strategy
+            default,
             description: field_config.description.clone(),
         };
 
@@ -461,6 +468,30 @@ pub fn get_field_distribution(field_config: &FieldConfig) -> Result<Option<Distr
             None => Ok(None),
         },
         _ => Ok(None),
+    }
+}
+
+/// Convert DefaultStrategyConfig to domain DefaultStrategy
+fn convert_default_strategy(config: &DefaultStrategyConfig) -> Result<DefaultStrategy> {
+    match config {
+        DefaultStrategyConfig::Static(value) => {
+            let data_value = json_value_to_data_value(value)?;
+            Ok(DefaultStrategy::Static(data_value))
+        }
+        DefaultStrategyConfig::Strategy(name) => match name.as_str() {
+            "generate" => Ok(DefaultStrategy::Generate),
+            "current_timestamp" | "now" => Ok(DefaultStrategy::CurrentTimestamp),
+            other => Err(CoreError::Configuration {
+                source: anyhow::anyhow!("Unknown default strategy: '{}'", other),
+            }),
+        },
+        DefaultStrategyConfig::Counter { start, step } => Ok(DefaultStrategy::Counter {
+            start: *start,
+            step: *step,
+        }),
+        DefaultStrategyConfig::FieldReference { field } => {
+            Ok(DefaultStrategy::FieldReference(field.clone()))
+        }
     }
 }
 

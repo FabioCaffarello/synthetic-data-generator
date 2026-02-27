@@ -7,16 +7,15 @@ description = "Application layer with CLI, API, and orchestration components"
 
 [dependencies]
 synthetic_data_core = { path = "../core" }
+synthetic_data_infrastructure = { path = "../infrastructure" }
 tokio = { workspace = true }
 serde = { workspace = true }
 serde_yaml = { workspace = true }
 anyhow = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
-clap = { version = "4.4", features = ["derive"] }
-console = "0.16.1"
-indicatif = "0.18.3"
 
 [dev-dependencies]
 criterion = { workspace = true }
 tempfile = "3.8"
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

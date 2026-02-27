@@ -572,7 +572,12 @@ impl ExportService {
 
     /// Get supported export formats
     pub fn supported_formats(&self) -> Vec<String> {
-        vec!["json".to_string(), "csv".to_string()] // TODO: Add more formats as they're implemented
+        vec![
+            "json".to_string(),
+            "csv".to_string(),
+            "parquet".to_string(),
+            "avro".to_string(),
+        ]
     }
 }
 

@@ -1,15 +1,18 @@
 //! # Synthetic Data Application
 //!
-//! Application layer with CLI, API, and orchestration components.
-//! Coordinates use cases and manages external interfaces.
+//! Application layer providing use case orchestration and service wiring.
+//! Acts as the bridge between CLI/API boundaries and the domain + infrastructure layers.
+//!
+//! ## Design
+//!
+//! - `ServiceContainer` wires infrastructure adapters to domain ports
+//! - Use case functions orchestrate multi-step workflows
+//! - CLI and API crates depend on this layer instead of wiring directly
+
+mod exporter_factory;
+mod service_container;
+
+pub use exporter_factory::*;
+pub use service_container::*;
 
 pub use synthetic_data_core::{CoreError, Result};
-
-// Placeholder modules - will be implemented in subsequent tasks
-// pub mod cli;
-// pub mod orchestration;
-
-// Temporary placeholder function
-pub fn placeholder() -> &'static str {
-    "Synthetic Data Application - Phase 1 Foundation"
-}

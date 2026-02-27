@@ -83,7 +83,7 @@ async fn system_status(State(state): State<AppState>) -> Json<SystemStatus> {
         uptime_seconds: state.start_time.elapsed().as_secs(),
         active_sessions: state.session_manager.active_count(),
         total_rows_generated: state.total_rows.load(std::sync::atomic::Ordering::Relaxed),
-        memory_usage_bytes: 0, // TODO: implement actual memory tracking
+        memory_usage_bytes: get_memory_usage_bytes(),
     })
 }
 
@@ -131,6 +131,64 @@ async fn prometheus_metrics(State(state): State<AppState>) -> String {
         .metrics
         .set_active_sessions(state.session_manager.active_count());
     state.metrics.render()
+}
+
+/// Get current process memory usage in bytes.
+///
+/// Uses platform-specific APIs: `mach_task_info` on macOS, `/proc/self/statm` on Linux.
+/// Returns 0 if memory info is unavailable.
+fn get_memory_usage_bytes() -> u64 {
+    #[cfg(target_os = "macos")]
+    {
+        use std::mem;
+        extern "C" {
+            fn mach_task_self() -> u32;
+            fn task_info(
+                target_task: u32,
+                flavor: u32,
+                task_info_out: *mut libc_task_basic_info,
+                task_info_count: *mut u32,
+            ) -> i32;
+        }
+        #[repr(C)]
+        struct libc_task_basic_info {
+            virtual_size: u64,
+            resident_size: u64,
+            resident_size_max: u64,
+            user_time: [u32; 2],
+            system_time: [u32; 2],
+            policy: i32,
+            suspend_count: i32,
+        }
+        let mut info: libc_task_basic_info = unsafe { mem::zeroed() };
+        let mut count = (mem::size_of::<libc_task_basic_info>() / mem::size_of::<u32>()) as u32;
+        // MACH_TASK_BASIC_INFO = 20
+        let kr = unsafe {
+            task_info(
+                mach_task_self(),
+                20,
+                &mut info as *mut _ as *mut _,
+                &mut count,
+            )
+        };
+        if kr == 0 {
+            info.resident_size
+        } else {
+            0
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read_to_string("/proc/self/statm")
+            .ok()
+            .and_then(|s| s.split_whitespace().nth(1)?.parse::<u64>().ok())
+            .map(|pages| pages * 4096)
+            .unwrap_or(0)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        0
+    }
 }
 
 /// Validate a YAML configuration

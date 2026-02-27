@@ -48,3 +48,11 @@ quickcheck = { workspace = true }
 quickcheck_macros = { workspace = true }
 tempfile = "3.8"
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros"] }
+
+[[bench]]
+name = "generation"
+harness = false
+
+[[bench]]
+name = "export"
+harness = false
