@@ -1,5 +1,5 @@
 //! # Synthetic Data Application
-//! 
+//!
 //! Application layer with CLI, API, and orchestration components.
 //! Coordinates use cases and manages external interfaces.
 

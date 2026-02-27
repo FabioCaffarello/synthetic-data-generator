@@ -3,10 +3,10 @@
 //! Tracks generation throughput, export durations, active sessions,
 //! and memory usage via Prometheus counters, histograms, and gauges.
 
-use synthetic_data_core::{ports::*, Result};
 use async_trait::async_trait;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
+use synthetic_data_core::{ports::*, Result};
 
 /// Prometheus-compatible metrics collector implementing MetricsPort
 ///
@@ -133,8 +133,10 @@ impl Default for PrometheusMetrics {
 #[async_trait]
 impl MetricsPort for PrometheusMetrics {
     async fn record_generation_time(&self, duration_ms: u64, rows_generated: usize) {
-        self.rows_generated_total.fetch_add(rows_generated as u64, Ordering::Relaxed);
-        self.generation_time_total_ms.fetch_add(duration_ms, Ordering::Relaxed);
+        self.rows_generated_total
+            .fetch_add(rows_generated as u64, Ordering::Relaxed);
+        self.generation_time_total_ms
+            .fetch_add(duration_ms, Ordering::Relaxed);
 
         if let Ok(mut durations) = self.generation_durations.lock() {
             durations.push(duration_ms as f64);
@@ -154,8 +156,10 @@ impl MetricsPort for PrometheusMetrics {
 
     async fn record_export_operation(&self, _format: &str, size_bytes: usize, duration_ms: u64) {
         self.export_operations_total.fetch_add(1, Ordering::Relaxed);
-        self.export_size_total_bytes.fetch_add(size_bytes as u64, Ordering::Relaxed);
-        self.export_time_total_ms.fetch_add(duration_ms, Ordering::Relaxed);
+        self.export_size_total_bytes
+            .fetch_add(size_bytes as u64, Ordering::Relaxed);
+        self.export_time_total_ms
+            .fetch_add(duration_ms, Ordering::Relaxed);
 
         if let Ok(mut durations) = self.export_durations.lock() {
             durations.push(duration_ms as f64);
@@ -248,7 +252,9 @@ mod tests {
     async fn test_record_export() {
         let metrics = PrometheusMetrics::new();
 
-        metrics.record_export_operation("json", 1_048_576, 1000).await;
+        metrics
+            .record_export_operation("json", 1_048_576, 1000)
+            .await;
 
         let stats = metrics.get_performance_stats().await.unwrap();
         assert_eq!(stats.export_operations, 1);

@@ -2,13 +2,13 @@
 //!
 //! Generates integer values with support for ranges and distributions.
 
-use synthetic_data_core::{domain::*, CoreError, Result};
-use synthetic_data_core::domain::distributions::Distribution;
-use rand::Rng;
-use rand_chacha::ChaCha8Rng;
-use rand::SeedableRng;
-use std::sync::Mutex;
 use super::distribution::DistributionSampler;
+use rand::Rng;
+use rand::SeedableRng;
+use rand_chacha::ChaCha8Rng;
+use std::sync::Mutex;
+use synthetic_data_core::domain::distributions::Distribution;
+use synthetic_data_core::{domain::*, CoreError, Result};
 
 /// Integer generator
 pub struct IntegerGenerator {
@@ -58,7 +58,11 @@ impl IntegerGenerator {
     }
 
     /// Generate a single integer value using a statistical distribution
-    pub fn generate_with_distribution(&self, field: &FieldDefinition, dist: &Distribution) -> Result<i64> {
+    pub fn generate_with_distribution(
+        &self,
+        field: &FieldDefinition,
+        dist: &Distribution,
+    ) -> Result<i64> {
         match &field.field_type {
             FieldType::Integer { min, max } => {
                 let min_val = min.unwrap_or(0);
@@ -103,12 +107,18 @@ impl IntegerGenerator {
     }
 
     /// Generate a batch of integer values using a statistical distribution
-    pub fn generate_batch_with_distribution(&self, field: &FieldDefinition, count: usize, dist: &Distribution) -> Result<Vec<i64>> {
+    pub fn generate_batch_with_distribution(
+        &self,
+        field: &FieldDefinition,
+        count: usize,
+        dist: &Distribution,
+    ) -> Result<Vec<i64>> {
         match &field.field_type {
             FieldType::Integer { min, max } => {
                 let min_val = min.unwrap_or(0);
                 let max_val = max.unwrap_or(1_000_000);
-                self.distribution_sampler.sample_i64_batch(dist, count, min_val, max_val)
+                self.distribution_sampler
+                    .sample_i64_batch(dist, count, min_val, max_val)
             }
             _ => Err(CoreError::Generation {
                 message: format!("Field '{}' is not an integer type", field.name),
@@ -120,7 +130,7 @@ impl IntegerGenerator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     #[test]
     fn test_generate_integer() {
         let gen = IntegerGenerator::new(Some(42));
@@ -135,11 +145,11 @@ mod tests {
             default: None,
             description: None,
         };
-        
+
         let value = gen.generate(&field).unwrap();
-        assert!(value >= 18 && value <= 80);
+        assert!((18..=80).contains(&value));
     }
-    
+
     #[test]
     fn test_generate_batch() {
         let gen = IntegerGenerator::new(Some(42));
@@ -154,9 +164,9 @@ mod tests {
             default: None,
             description: None,
         };
-        
+
         let values = gen.generate_batch_sync(&field, 100).unwrap();
         assert_eq!(values.len(), 100);
-        assert!(values.iter().all(|&v| v >= 1 && v <= 100));
+        assert!(values.iter().all(|&v| (1..=100).contains(&v)));
     }
 }

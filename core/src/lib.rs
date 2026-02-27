@@ -1,20 +1,19 @@
 //! # Synthetic Data Core
-//! 
+//!
 //! Domain layer containing business logic, entities, and application services.
 //! This crate implements Clean Architecture + Domain-Driven Design patterns.
 
-pub mod domain;
-pub mod ports;
 pub mod application;
 pub mod config;
+pub mod domain;
+pub mod ports;
 
 pub use domain::*;
 pub use ports::*;
-pub use config::*;
 
 // Re-export commonly used external types
-pub use uuid;
 pub use chrono;
+pub use uuid;
 
 /// Core error type for the synthetic data generator
 ///
@@ -24,19 +23,22 @@ pub use chrono;
 pub enum CoreError {
     #[error("Validation error: {message}")]
     Validation { message: String },
-    
+
     #[error("Configuration error: {source}")]
-    Configuration { #[from] source: anyhow::Error },
-    
+    Configuration {
+        #[from]
+        source: anyhow::Error,
+    },
+
     #[error("Generation error: {message}")]
     Generation { message: String },
-    
+
     #[error("Schema error: {message}")]
     Schema { message: String },
-    
+
     #[error("Field error: {message}")]
     Field { message: String },
-    
+
     #[error("Type conversion error: {message}")]
     TypeConversion { message: String },
 
@@ -70,8 +72,8 @@ impl serde::Serialize for CoreError {
 pub type Result<T> = std::result::Result<T, CoreError>;
 
 // Re-export for convenience
-pub use uuid::Uuid;
 pub use chrono::{DateTime, Utc};
+pub use uuid::Uuid;
 
 // Note: CoreError automatically implements std::error::Error via thiserror,
 // so it can be converted to anyhow::Error using .into() or ? operator

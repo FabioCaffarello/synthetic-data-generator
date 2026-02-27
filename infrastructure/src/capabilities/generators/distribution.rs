@@ -3,13 +3,13 @@
 //! Wraps `rand_distr` distributions to provide a unified sampling interface.
 //! Uses thread-local RNG to eliminate Mutex contention.
 
-use synthetic_data_core::domain::distributions::Distribution;
-use synthetic_data_core::{CoreError, Result};
 use rand::Rng;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use rand_distr::{self as distr, Distribution as RandDistribution};
 use std::cell::RefCell;
+use synthetic_data_core::domain::distributions::Distribution;
+use synthetic_data_core::{CoreError, Result};
 
 thread_local! {
     static THREAD_RNG: RefCell<ChaCha8Rng> = RefCell::new(
@@ -37,7 +37,7 @@ impl DistributionSampler {
     pub fn sample_f64(&self, dist: &Distribution) -> Result<f64> {
         THREAD_RNG.with(|rng| {
             let mut rng = rng.borrow_mut();
-            self.sample_f64_with_rng(dist, &mut *rng)
+            self.sample_f64_with_rng(dist, &mut rng)
         })
     }
 
@@ -54,19 +54,25 @@ impl DistributionSampler {
             let mut rng = rng.borrow_mut();
             let mut values = Vec::with_capacity(count);
             for _ in 0..count {
-                values.push(self.sample_f64_with_rng(dist, &mut *rng)?);
+                values.push(self.sample_f64_with_rng(dist, &mut rng)?);
             }
             Ok(values)
         })
     }
 
     /// Sample multiple i64 values, clamped to [min, max]
-    pub fn sample_i64_batch(&self, dist: &Distribution, count: usize, min: i64, max: i64) -> Result<Vec<i64>> {
+    pub fn sample_i64_batch(
+        &self,
+        dist: &Distribution,
+        count: usize,
+        min: i64,
+        max: i64,
+    ) -> Result<Vec<i64>> {
         THREAD_RNG.with(|rng| {
             let mut rng = rng.borrow_mut();
             let mut values = Vec::with_capacity(count);
             for _ in 0..count {
-                let v = self.sample_f64_with_rng(dist, &mut *rng)?;
+                let v = self.sample_f64_with_rng(dist, &mut rng)?;
                 values.push(v.round().clamp(min as f64, max as f64) as i64);
             }
             Ok(values)
@@ -75,51 +81,45 @@ impl DistributionSampler {
 
     fn sample_f64_with_rng(&self, dist: &Distribution, rng: &mut ChaCha8Rng) -> Result<f64> {
         match dist {
-            Distribution::Uniform => {
-                Ok(rng.random::<f64>())
-            }
+            Distribution::Uniform => Ok(rng.random::<f64>()),
             Distribution::Normal { mean, std_dev } => {
-                let d = distr::Normal::new(*mean, *std_dev)
-                    .map_err(|e| CoreError::Generation {
-                        message: format!("Invalid Normal distribution params: {}", e),
-                    })?;
+                let d = distr::Normal::new(*mean, *std_dev).map_err(|e| CoreError::Generation {
+                    message: format!("Invalid Normal distribution params: {}", e),
+                })?;
                 Ok(d.sample(rng))
             }
             Distribution::LogNormal { mean, std_dev } => {
-                let d = distr::LogNormal::new(*mean, *std_dev)
-                    .map_err(|e| CoreError::Generation {
+                let d =
+                    distr::LogNormal::new(*mean, *std_dev).map_err(|e| CoreError::Generation {
                         message: format!("Invalid LogNormal distribution params: {}", e),
                     })?;
                 Ok(d.sample(rng))
             }
             Distribution::Exponential { lambda } => {
-                let d = distr::Exp::new(*lambda)
-                    .map_err(|e| CoreError::Generation {
-                        message: format!("Invalid Exponential distribution params: {}", e),
-                    })?;
+                let d = distr::Exp::new(*lambda).map_err(|e| CoreError::Generation {
+                    message: format!("Invalid Exponential distribution params: {}", e),
+                })?;
                 Ok(d.sample(rng))
             }
             Distribution::Poisson { lambda } => {
-                let d = distr::Poisson::new(*lambda)
-                    .map_err(|e| CoreError::Generation {
-                        message: format!("Invalid Poisson distribution params: {}", e),
-                    })?;
+                let d = distr::Poisson::new(*lambda).map_err(|e| CoreError::Generation {
+                    message: format!("Invalid Poisson distribution params: {}", e),
+                })?;
                 let val: f64 = d.sample(rng);
                 Ok(val)
             }
             Distribution::Zipf { n, exponent } => {
-                let d = distr::Zipf::new(*n as f64, *exponent)
-                    .map_err(|e| CoreError::Generation {
+                let d =
+                    distr::Zipf::new(*n as f64, *exponent).map_err(|e| CoreError::Generation {
                         message: format!("Invalid Zipf distribution params: {}", e),
                     })?;
                 let val: f64 = d.sample(rng);
                 Ok(val)
             }
             Distribution::Binomial { n, p } => {
-                let d = distr::Binomial::new(*n, *p)
-                    .map_err(|e| CoreError::Generation {
-                        message: format!("Invalid Binomial distribution params: {}", e),
-                    })?;
+                let d = distr::Binomial::new(*n, *p).map_err(|e| CoreError::Generation {
+                    message: format!("Invalid Binomial distribution params: {}", e),
+                })?;
                 let val: u64 = d.sample(rng);
                 Ok(val as f64)
             }
@@ -152,7 +152,10 @@ impl DistributionSampler {
     }
 
     /// Sample a weighted DataValue choice
-    pub fn sample_weighted_value(&self, weights: &[(synthetic_data_core::domain::DataValue, f64)]) -> Result<synthetic_data_core::domain::DataValue> {
+    pub fn sample_weighted_value(
+        &self,
+        weights: &[(synthetic_data_core::domain::DataValue, f64)],
+    ) -> Result<synthetic_data_core::domain::DataValue> {
         if weights.is_empty() {
             return Err(CoreError::Generation {
                 message: "WeightedChoice has no weights".to_string(),
@@ -182,13 +185,21 @@ mod tests {
     fn test_uniform_distribution() {
         let sampler = DistributionSampler::new(Some(42));
         let value = sampler.sample_f64(&Distribution::Uniform).unwrap();
-        assert!(value >= 0.0 && value <= 1.0);
+        assert!((0.0..=1.0).contains(&value));
     }
 
     #[test]
     fn test_normal_distribution() {
         let sampler = DistributionSampler::new(Some(42));
-        let values = sampler.sample_f64_batch(&Distribution::Normal { mean: 100.0, std_dev: 10.0 }, 1000).unwrap();
+        let values = sampler
+            .sample_f64_batch(
+                &Distribution::Normal {
+                    mean: 100.0,
+                    std_dev: 10.0,
+                },
+                1000,
+            )
+            .unwrap();
 
         let mean: f64 = values.iter().sum::<f64>() / values.len() as f64;
         // Mean should be within ~5% of 100
@@ -198,41 +209,61 @@ mod tests {
     #[test]
     fn test_exponential_distribution() {
         let sampler = DistributionSampler::new(Some(42));
-        let value = sampler.sample_f64(&Distribution::Exponential { lambda: 1.0 }).unwrap();
+        let value = sampler
+            .sample_f64(&Distribution::Exponential { lambda: 1.0 })
+            .unwrap();
         assert!(value >= 0.0);
     }
 
     #[test]
     fn test_poisson_distribution() {
         let sampler = DistributionSampler::new(Some(42));
-        let value = sampler.sample_f64(&Distribution::Poisson { lambda: 5.0 }).unwrap();
+        let value = sampler
+            .sample_f64(&Distribution::Poisson { lambda: 5.0 })
+            .unwrap();
         assert!(value >= 0.0);
     }
 
     #[test]
     fn test_binomial_distribution() {
         let sampler = DistributionSampler::new(Some(42));
-        let value = sampler.sample_f64(&Distribution::Binomial { n: 10, p: 0.5 }).unwrap();
-        assert!(value >= 0.0 && value <= 10.0);
+        let value = sampler
+            .sample_f64(&Distribution::Binomial { n: 10, p: 0.5 })
+            .unwrap();
+        assert!((0.0..=10.0).contains(&value));
     }
 
     #[test]
     fn test_i64_clamping() {
         let sampler = DistributionSampler::new(Some(42));
-        let value = sampler.sample_i64(&Distribution::Normal { mean: 50.0, std_dev: 5.0 }, 0, 100).unwrap();
-        assert!(value >= 0 && value <= 100);
+        let value = sampler
+            .sample_i64(
+                &Distribution::Normal {
+                    mean: 50.0,
+                    std_dev: 5.0,
+                },
+                0,
+                100,
+            )
+            .unwrap();
+        assert!((0..=100).contains(&value));
     }
 
     #[test]
     fn test_batch_generation() {
         let sampler = DistributionSampler::new(Some(42));
-        let values = sampler.sample_i64_batch(
-            &Distribution::Normal { mean: 50.0, std_dev: 10.0 },
-            100,
-            0,
-            100,
-        ).unwrap();
+        let values = sampler
+            .sample_i64_batch(
+                &Distribution::Normal {
+                    mean: 50.0,
+                    std_dev: 10.0,
+                },
+                100,
+                0,
+                100,
+            )
+            .unwrap();
         assert_eq!(values.len(), 100);
-        assert!(values.iter().all(|&v| v >= 0 && v <= 100));
+        assert!(values.iter().all(|&v| (0..=100).contains(&v)));
     }
 }

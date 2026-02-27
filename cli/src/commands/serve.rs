@@ -30,13 +30,20 @@ pub struct ServeCommand {
 
 impl ServeCommand {
     pub async fn execute(&self) -> Result<()> {
-        info!("Starting syngen streaming server on {}:{}", self.host, self.port);
+        info!(
+            "Starting syngen streaming server on {}:{}",
+            self.host, self.port
+        );
 
         let server_config = synthetic_data_streaming::server::ServerConfig {
             host: self.host.clone(),
             port: self.port,
             max_sessions: self.max_sessions,
-            rate_limit: if self.rate_limit > 0 { Some(self.rate_limit) } else { None },
+            rate_limit: if self.rate_limit > 0 {
+                Some(self.rate_limit)
+            } else {
+                None
+            },
             cors_origins: None,
         };
 

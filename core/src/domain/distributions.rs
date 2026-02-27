@@ -3,14 +3,15 @@
 //! Provides statistical distributions, temporal patterns, and field correlations
 //! for config-driven synthetic data generation.
 
+use super::value_objects::DataValue;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use super::value_objects::DataValue;
 
 /// Statistical distribution for value generation
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub enum Distribution {
     /// Uniform distribution (default)
+    #[default]
     Uniform,
     /// Normal (Gaussian) distribution
     Normal { mean: f64, std_dev: f64 },
@@ -29,9 +30,10 @@ pub enum Distribution {
 }
 
 /// Temporal pattern for DateTime generation
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub enum TemporalPattern {
     /// Uniform random within range
+    #[default]
     Uniform,
     /// Business hours only (9-17, Mon-Fri)
     BusinessHours { timezone: String },
@@ -40,7 +42,10 @@ pub enum TemporalPattern {
     /// Linear trend with noise
     Trend { slope: f64, noise: f64 },
     /// Burst pattern - occasional high-frequency events
-    Burst { probability: f64, burst_size_range: (usize, usize) },
+    Burst {
+        probability: f64,
+        burst_size_range: (usize, usize),
+    },
     /// Different weights per day of week (Mon=0 through Sun=6)
     WeekdayWeighted { weights: [f64; 7] },
 }
@@ -62,21 +67,11 @@ pub enum CorrelationType {
     /// Linear correlation: target = coefficient * source + noise
     Linear { coefficient: f64, noise: f64 },
     /// Categorical mapping: source value -> weighted target values
-    Categorical { mapping: HashMap<DataValue, Vec<(DataValue, f64)>> },
+    Categorical {
+        mapping: HashMap<DataValue, Vec<(DataValue, f64)>>,
+    },
     /// Derived expression (simple math expressions)
     Derived { expression: String },
-}
-
-impl Default for Distribution {
-    fn default() -> Self {
-        Distribution::Uniform
-    }
-}
-
-impl Default for TemporalPattern {
-    fn default() -> Self {
-        TemporalPattern::Uniform
-    }
 }
 
 #[cfg(test)]
@@ -97,7 +92,10 @@ mod tests {
 
     #[test]
     fn test_distribution_serialization() {
-        let dist = Distribution::Normal { mean: 50.0, std_dev: 10.0 };
+        let dist = Distribution::Normal {
+            mean: 50.0,
+            std_dev: 10.0,
+        };
         let json = serde_json::to_string(&dist).unwrap();
         let deserialized: Distribution = serde_json::from_str(&json).unwrap();
         match deserialized {
@@ -114,7 +112,10 @@ mod tests {
         let corr = FieldCorrelation {
             source_field: "category".to_string(),
             target_field: "amount".to_string(),
-            correlation_type: CorrelationType::Linear { coefficient: 0.8, noise: 0.1 },
+            correlation_type: CorrelationType::Linear {
+                coefficient: 0.8,
+                noise: 0.1,
+            },
         };
         assert_eq!(corr.source_field, "category");
         assert_eq!(corr.target_field, "amount");

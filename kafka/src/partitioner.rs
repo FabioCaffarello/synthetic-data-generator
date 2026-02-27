@@ -7,9 +7,10 @@ use std::hash::{Hash, Hasher};
 use synthetic_data_core::domain::{DataRow, DataValue, GenerationContext};
 
 /// Strategy for distributing messages across Kafka partitions
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub enum PartitionStrategy {
     /// Round-robin across all partitions
+    #[default]
     RoundRobin,
     /// Partition by a specific field value (consistent hashing)
     KeyBased { key_field: String },
@@ -21,14 +22,16 @@ pub enum PartitionStrategy {
 
 impl PartitionStrategy {
     /// Compute a partition key for a row based on the strategy
-    pub fn compute_key(&self, row: &DataRow, ctx: &GenerationContext, counter: u64) -> Option<String> {
+    pub fn compute_key(
+        &self,
+        row: &DataRow,
+        ctx: &GenerationContext,
+        counter: u64,
+    ) -> Option<String> {
         match self {
-            PartitionStrategy::RoundRobin => {
-                Some(counter.to_string())
-            }
+            PartitionStrategy::RoundRobin => Some(counter.to_string()),
             PartitionStrategy::KeyBased { key_field } => {
-                row.get_field(key_field, Some(ctx))
-                    .map(|v| value_to_key_string(v))
+                row.get_field(key_field, Some(ctx)).map(value_to_key_string)
             }
             PartitionStrategy::Hash { fields } => {
                 let mut hasher = DefaultHasher::new();
@@ -62,12 +65,6 @@ fn value_to_key_string(value: &DataValue) -> String {
     }
 }
 
-impl Default for PartitionStrategy {
-    fn default() -> Self {
-        PartitionStrategy::RoundRobin
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -77,7 +74,10 @@ mod tests {
         let mut schema = DataSchema::new("test".to_string(), "1.0".to_string());
         schema.fields.push(FieldDefinition {
             name: "id".to_string(),
-            field_type: FieldType::Integer { min: None, max: None },
+            field_type: FieldType::Integer {
+                min: None,
+                max: None,
+            },
             constraints: vec![],
             required: true,
             default: None,
@@ -85,7 +85,11 @@ mod tests {
         });
         schema.fields.push(FieldDefinition {
             name: "category".to_string(),
-            field_type: FieldType::String { min_length: None, max_length: None, pattern: None },
+            field_type: FieldType::String {
+                min_length: None,
+                max_length: None,
+                pattern: None,
+            },
             constraints: vec![],
             required: true,
             default: None,
@@ -112,7 +116,11 @@ mod tests {
 
         let mut row = DataRow::with_capacity(2);
         row.set_field("id".to_string(), DataValue::Integer(123), Some(&ctx));
-        row.set_field("category".to_string(), DataValue::String("food".to_string()), Some(&ctx));
+        row.set_field(
+            "category".to_string(),
+            DataValue::String("food".to_string()),
+            Some(&ctx),
+        );
 
         let strategy = PartitionStrategy::KeyBased {
             key_field: "category".to_string(),

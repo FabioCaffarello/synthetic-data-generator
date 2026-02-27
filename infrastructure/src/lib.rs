@@ -1,5 +1,5 @@
 //! # Synthetic Data Infrastructure
-//! 
+//!
 //! Infrastructure layer with generators, memory management, and external adapters.
 //! Contains concrete implementations of domain interfaces.
 //!

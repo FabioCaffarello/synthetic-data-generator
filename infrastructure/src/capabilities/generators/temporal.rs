@@ -3,13 +3,13 @@
 //! Generates DateTime values following temporal patterns like business hours,
 //! seasonal trends, burst patterns, and weekday weighting.
 
-use synthetic_data_core::domain::distributions::TemporalPattern;
-use synthetic_data_core::{CoreError, Result};
-use chrono::{DateTime, Utc, Datelike, Timelike, Duration};
+use chrono::{DateTime, Datelike, Duration, Timelike, Utc};
 use rand::Rng;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use std::cell::RefCell;
+use synthetic_data_core::domain::distributions::TemporalPattern;
+use synthetic_data_core::{CoreError, Result};
 
 thread_local! {
     static TEMPORAL_RNG: RefCell<ChaCha8Rng> = RefCell::new(
@@ -34,25 +34,23 @@ impl TemporalPatternGenerator {
     }
 
     /// Generate a DateTime value within the given range following the pattern
-    pub fn generate(
-        &self,
-        start: DateTime<Utc>,
-        end: DateTime<Utc>,
-    ) -> Result<DateTime<Utc>> {
+    pub fn generate(&self, start: DateTime<Utc>, end: DateTime<Utc>) -> Result<DateTime<Utc>> {
         match &self.pattern {
             TemporalPattern::Uniform => self.generate_uniform(start, end),
             TemporalPattern::BusinessHours { timezone: _ } => {
                 self.generate_business_hours(start, end)
             }
-            TemporalPattern::Seasonal { period_days, amplitude } => {
-                self.generate_seasonal(start, end, *period_days, *amplitude)
-            }
+            TemporalPattern::Seasonal {
+                period_days,
+                amplitude,
+            } => self.generate_seasonal(start, end, *period_days, *amplitude),
             TemporalPattern::Trend { slope, noise } => {
                 self.generate_trend(start, end, *slope, *noise)
             }
-            TemporalPattern::Burst { probability, burst_size_range: _ } => {
-                self.generate_burst(start, end, *probability)
-            }
+            TemporalPattern::Burst {
+                probability,
+                burst_size_range: _,
+            } => self.generate_burst(start, end, *probability),
             TemporalPattern::WeekdayWeighted { weights } => {
                 self.generate_weekday_weighted(start, end, weights)
             }
@@ -84,10 +82,9 @@ impl TemporalPatternGenerator {
                 return Ok(start);
             }
             let offset = rng.random_range(0..=(end_secs - start_secs));
-            DateTime::from_timestamp(start_secs + offset, 0)
-                .ok_or_else(|| CoreError::Generation {
-                    message: "Failed to generate datetime".to_string(),
-                })
+            DateTime::from_timestamp(start_secs + offset, 0).ok_or_else(|| CoreError::Generation {
+                message: "Failed to generate datetime".to_string(),
+            })
         })
     }
 
@@ -108,16 +105,18 @@ impl TemporalPatternGenerator {
             // Try up to 100 times to find a business hour
             for _ in 0..100 {
                 let offset = rng.random_range(0..=(end_secs - start_secs));
-                let candidate = DateTime::from_timestamp(start_secs + offset, 0)
-                    .ok_or_else(|| CoreError::Generation {
-                        message: "Failed to generate datetime".to_string(),
+                let candidate =
+                    DateTime::from_timestamp(start_secs + offset, 0).ok_or_else(|| {
+                        CoreError::Generation {
+                            message: "Failed to generate datetime".to_string(),
+                        }
                     })?;
 
                 let weekday = candidate.weekday().num_days_from_monday();
                 let hour = candidate.hour();
 
                 // Mon-Fri (0-4), 9-17
-                if weekday < 5 && hour >= 9 && hour < 17 {
+                if weekday < 5 && (9..17).contains(&hour) {
                     return Ok(candidate);
                 }
             }
@@ -159,10 +158,11 @@ impl TemporalPatternGenerator {
 
                 if rng.random_range(0.0..max_density) < density {
                     let secs = start_secs + t as i64;
-                    return DateTime::from_timestamp(secs, 0)
-                        .ok_or_else(|| CoreError::Generation {
+                    return DateTime::from_timestamp(secs, 0).ok_or_else(|| {
+                        CoreError::Generation {
                             message: "Failed to generate seasonal datetime".to_string(),
-                        });
+                        }
+                    });
                 }
             }
         })
@@ -200,10 +200,11 @@ impl TemporalPatternGenerator {
 
                 if rng.random_range(0.0..max_density) < actual_density {
                     let secs = start_secs + t as i64;
-                    return DateTime::from_timestamp(secs, 0)
-                        .ok_or_else(|| CoreError::Generation {
+                    return DateTime::from_timestamp(secs, 0).ok_or_else(|| {
+                        CoreError::Generation {
                             message: "Failed to generate trend datetime".to_string(),
-                        });
+                        }
+                    });
                 }
             }
         })
@@ -236,17 +237,17 @@ impl TemporalPatternGenerator {
                     center
                 };
                 let secs = start_secs + offset.clamp(0, range);
-                DateTime::from_timestamp(secs, 0)
-                    .ok_or_else(|| CoreError::Generation {
-                        message: "Failed to generate burst datetime".to_string(),
-                    })
+                DateTime::from_timestamp(secs, 0).ok_or_else(|| CoreError::Generation {
+                    message: "Failed to generate burst datetime".to_string(),
+                })
             } else {
                 // Normal: uniform random
                 let offset = rng.random_range(0..=range);
-                DateTime::from_timestamp(start_secs + offset, 0)
-                    .ok_or_else(|| CoreError::Generation {
+                DateTime::from_timestamp(start_secs + offset, 0).ok_or_else(|| {
+                    CoreError::Generation {
                         message: "Failed to generate datetime".to_string(),
-                    })
+                    }
+                })
             }
         })
     }
@@ -273,9 +274,11 @@ impl TemporalPatternGenerator {
             // Rejection sampling based on day-of-week weight
             loop {
                 let offset = rng.random_range(0..=(end_secs - start_secs));
-                let candidate = DateTime::from_timestamp(start_secs + offset, 0)
-                    .ok_or_else(|| CoreError::Generation {
-                        message: "Failed to generate datetime".to_string(),
+                let candidate =
+                    DateTime::from_timestamp(start_secs + offset, 0).ok_or_else(|| {
+                        CoreError::Generation {
+                            message: "Failed to generate datetime".to_string(),
+                        }
                     })?;
 
                 let weekday = candidate.weekday().num_days_from_monday() as usize;
@@ -306,7 +309,9 @@ mod tests {
     #[test]
     fn test_business_hours_pattern() {
         let gen = TemporalPatternGenerator::new(
-            TemporalPattern::BusinessHours { timezone: "UTC".to_string() },
+            TemporalPattern::BusinessHours {
+                timezone: "UTC".to_string(),
+            },
             Some(42),
         );
         let start = Utc.with_ymd_and_hms(2024, 1, 1, 0, 0, 0).unwrap();
@@ -336,15 +341,14 @@ mod tests {
     fn test_weekday_weighted() {
         // Heavy weight on Monday (index 0)
         let weights = [10.0, 1.0, 1.0, 1.0, 1.0, 0.1, 0.1];
-        let gen = TemporalPatternGenerator::new(
-            TemporalPattern::WeekdayWeighted { weights },
-            Some(42),
-        );
+        let gen =
+            TemporalPatternGenerator::new(TemporalPattern::WeekdayWeighted { weights }, Some(42));
         let start = Utc.with_ymd_and_hms(2024, 1, 1, 0, 0, 0).unwrap();
         let end = Utc.with_ymd_and_hms(2024, 12, 31, 23, 59, 59).unwrap();
 
         let values = gen.generate_batch(start, end, 100).unwrap();
-        let monday_count = values.iter()
+        let monday_count = values
+            .iter()
             .filter(|dt| dt.weekday().num_days_from_monday() == 0)
             .count();
 

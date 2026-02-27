@@ -69,14 +69,7 @@ mod tests {
 
     #[test]
     fn test_build_producer_config_defaults() {
-        let config = build_producer_config(
-            "localhost:9092",
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let config = build_producer_config("localhost:9092", None, None, None, None, None);
 
         // Verify the config was created (rdkafka ClientConfig doesn't expose getters easily,
         // but creation without panic is the test)

@@ -1,12 +1,12 @@
 //! Port interfaces following Clean Architecture principles
-//! 
+//!
 //! Ports define the interfaces between the domain layer and the outside world.
 //! They are implemented by adapters in the infrastructure layer.
 
-use crate::{Result, domain::*};
+use crate::{domain::*, Result};
 use async_trait::async_trait;
-use std::pin::Pin;
 use futures::Stream;
+use std::pin::Pin;
 
 /// Data generator port - generates synthetic data based on specifications
 ///
@@ -28,7 +28,7 @@ pub trait DataGeneratorPort: Send + Sync {
     ///
     /// A generated `DataValue` matching the field definition
     async fn generate_value(&self, field: &FieldDefinition) -> Result<DataValue>;
-    
+
     /// Generate multiple values efficiently
     ///
     /// This method should be optimized for batch generation.
@@ -41,8 +41,12 @@ pub trait DataGeneratorPort: Send + Sync {
     /// # Returns
     ///
     /// A vector of generated values
-    async fn generate_values(&self, field: &FieldDefinition, count: usize) -> Result<Vec<DataValue>>;
-    
+    async fn generate_values(
+        &self,
+        field: &FieldDefinition,
+        count: usize,
+    ) -> Result<Vec<DataValue>>;
+
     /// Generate a complete row based on schema
     ///
     /// Generates all fields in the schema according to their definitions.
@@ -55,7 +59,7 @@ pub trait DataGeneratorPort: Send + Sync {
     ///
     /// A complete `DataRow` with all fields generated
     async fn generate_row(&self, schema: &DataSchema) -> Result<DataRow>;
-    
+
     /// Generate multiple rows efficiently
     ///
     /// This method should be optimized for batch generation and may use parallelism.
@@ -93,10 +97,10 @@ pub trait DataGeneratorPort: Send + Sync {
 pub trait DataValidatorPort: Send + Sync {
     /// Validate a single value against field definition
     async fn validate_value(&self, value: &DataValue, field: &FieldDefinition) -> Result<bool>;
-    
+
     /// Validate a row against schema
     async fn validate_row(&self, row: &DataRow, schema: &DataSchema) -> Result<Vec<String>>;
-    
+
     /// Validate an entire dataset
     async fn validate_dataset(&self, dataset: &DataSet) -> Result<QualityReport>;
 }
@@ -121,12 +125,8 @@ pub trait DataExporterPort: Send + Sync {
     /// # Returns
     ///
     /// Path to the exported data file and path to the JSON Schema file
-    async fn export_dataset(
-        &self,
-        dataset: &DataSet,
-        output_path: &str,
-    ) -> Result<ExportResult>;
-    
+    async fn export_dataset(&self, dataset: &DataSet, output_path: &str) -> Result<ExportResult>;
+
     /// Export dataset with explicit JSON Schema output path
     ///
     /// # Arguments
@@ -169,7 +169,12 @@ pub trait StreamingSinkPort: Send + Sync {
     async fn start_session(&self, config: StreamConfig) -> Result<StreamSession>;
 
     /// Send a batch of rows to connected consumers
-    async fn send_batch(&self, session_id: uuid::Uuid, rows: Vec<DataRow>, schema: &DataSchema) -> Result<StreamSendResult>;
+    async fn send_batch(
+        &self,
+        session_id: uuid::Uuid,
+        rows: Vec<DataRow>,
+        schema: &DataSchema,
+    ) -> Result<StreamSendResult>;
 
     /// End a streaming session, draining any pending data
     async fn end_session(&self, session_id: uuid::Uuid) -> Result<StreamSessionSummary>;
@@ -269,27 +274,31 @@ pub trait RepositoryPort: Send + Sync {
     async fn load_schema(&self, id: uuid::Uuid) -> Result<Option<DataSchema>>;
     async fn delete_schema(&self, id: uuid::Uuid) -> Result<()>;
     async fn list_schemas(&self) -> Result<Vec<DataSchema>>;
-    
+
     /// Dataset operations
     async fn save_dataset(&self, dataset: &DataSet) -> Result<()>;
     async fn load_dataset(&self, id: uuid::Uuid) -> Result<Option<DataSet>>;
     async fn delete_dataset(&self, id: uuid::Uuid) -> Result<()>;
     async fn list_datasets(&self) -> Result<Vec<DataSet>>;
-    
+
     /// Batch operations for performance
     async fn save_rows(&self, dataset_id: uuid::Uuid, rows: &[DataRow]) -> Result<()>;
-    async fn load_rows(&self, dataset_id: uuid::Uuid, limit: Option<usize>, offset: Option<usize>) -> Result<Vec<DataRow>>;
+    async fn load_rows(
+        &self,
+        dataset_id: uuid::Uuid,
+        limit: Option<usize>,
+        offset: Option<usize>,
+    ) -> Result<Vec<DataRow>>;
 }
-
 
 /// Configuration port for loading settings and parameters
 pub trait ConfigurationPort: Send + Sync {
     /// Load configuration from various sources
     fn load_config(&self) -> Result<GenerationConfig>;
-    
+
     /// Validate configuration
     fn validate_config(&self, config: &GenerationConfig) -> Result<()>;
-    
+
     /// Get default configuration
     fn default_config(&self) -> GenerationConfig;
 }
@@ -299,13 +308,13 @@ pub trait ConfigurationPort: Send + Sync {
 pub trait MetricsPort: Send + Sync {
     /// Record generation metrics
     async fn record_generation_time(&self, duration_ms: u64, rows_generated: usize);
-    
+
     /// Record validation metrics
     async fn record_validation_result(&self, success: bool, errors_found: usize);
-    
+
     /// Record export metrics
     async fn record_export_operation(&self, format: &str, size_bytes: usize, duration_ms: u64);
-    
+
     /// Get performance statistics
     async fn get_performance_stats(&self) -> Result<PerformanceStats>;
 }
@@ -315,19 +324,19 @@ pub trait MetricsPort: Send + Sync {
 pub struct PerformanceStats {
     /// Average generation time per row in milliseconds
     pub avg_generation_time_per_row_ms: f64,
-    
+
     /// Total rows generated
     pub total_rows_generated: usize,
-    
+
     /// Total validation operations
     pub total_validations: usize,
-    
+
     /// Validation success rate
     pub validation_success_rate: f64,
-    
+
     /// Export operations count
     pub export_operations: usize,
-    
+
     /// Average export speed in MB/s
     pub avg_export_speed_mbps: f64,
 }
@@ -337,22 +346,22 @@ pub struct PerformanceStats {
 pub struct GenerationConfig {
     /// Maximum memory usage in bytes
     pub max_memory_bytes: usize,
-    
+
     /// Number of worker threads
     pub worker_threads: usize,
-    
+
     /// Batch size for generation
     pub batch_size: usize,
-    
+
     /// Enable validation during generation
     pub enable_validation: bool,
-    
+
     /// Random seed for reproducible generation
     pub random_seed: Option<u64>,
-    
+
     /// Quality thresholds
     pub quality_thresholds: QualityThresholds,
-    
+
     /// Export settings
     pub export_settings: ExportSettings,
 }
@@ -362,13 +371,13 @@ pub struct GenerationConfig {
 pub struct QualityThresholds {
     /// Minimum overall quality score (0.0 to 1.0)
     pub min_quality_score: f64,
-    
+
     /// Maximum null percentage allowed
     pub max_null_percentage: f64,
-    
+
     /// Minimum type consistency required
     pub min_type_consistency: f64,
-    
+
     /// Maximum constraint violations allowed
     pub max_constraint_violations: usize,
 }
@@ -378,16 +387,16 @@ pub struct QualityThresholds {
 pub struct ExportSettings {
     /// Default export format
     pub default_format: String,
-    
+
     /// CSV specific settings
     pub csv_delimiter: String,
-    
+
     /// JSON formatting options
     pub json_pretty_print: bool,
-    
+
     /// Compression settings
     pub enable_compression: bool,
-    
+
     /// Maximum file size before splitting
     pub max_file_size_bytes: usize,
 }
@@ -443,74 +452,81 @@ impl GenerationConfig {
                 source: anyhow::anyhow!("max_memory_bytes must be greater than 0"),
             });
         }
-        
-        if self.max_memory_bytes > 1024 * 1024 * 1024 * 1024 { // 1TB
+
+        if self.max_memory_bytes > 1024 * 1024 * 1024 * 1024 {
+            // 1TB
             return Err(crate::CoreError::Configuration {
                 source: anyhow::anyhow!("max_memory_bytes exceeds maximum allowed (1TB)"),
             });
         }
-        
+
         // Validate thread count
         if self.worker_threads == 0 {
             return Err(crate::CoreError::Configuration {
                 source: anyhow::anyhow!("worker_threads must be greater than 0"),
             });
         }
-        
+
         if self.worker_threads > 128 {
             return Err(crate::CoreError::Configuration {
                 source: anyhow::anyhow!("worker_threads exceeds maximum allowed (128)"),
             });
         }
-        
+
         // Validate batch size
         if self.batch_size == 0 {
             return Err(crate::CoreError::Configuration {
                 source: anyhow::anyhow!("batch_size must be greater than 0"),
             });
         }
-        
+
         if self.batch_size > 1_000_000 {
             return Err(crate::CoreError::Configuration {
                 source: anyhow::anyhow!("batch_size exceeds maximum allowed (1,000,000)"),
             });
         }
-        
+
         // Validate quality thresholds
-        if self.quality_thresholds.min_quality_score < 0.0 || self.quality_thresholds.min_quality_score > 1.0 {
+        if self.quality_thresholds.min_quality_score < 0.0
+            || self.quality_thresholds.min_quality_score > 1.0
+        {
             return Err(crate::CoreError::Configuration {
                 source: anyhow::anyhow!("min_quality_score must be between 0.0 and 1.0"),
             });
         }
-        
-        if self.quality_thresholds.max_null_percentage < 0.0 || self.quality_thresholds.max_null_percentage > 1.0 {
+
+        if self.quality_thresholds.max_null_percentage < 0.0
+            || self.quality_thresholds.max_null_percentage > 1.0
+        {
             return Err(crate::CoreError::Configuration {
                 source: anyhow::anyhow!("max_null_percentage must be between 0.0 and 1.0"),
             });
         }
-        
-        if self.quality_thresholds.min_type_consistency < 0.0 || self.quality_thresholds.min_type_consistency > 1.0 {
+
+        if self.quality_thresholds.min_type_consistency < 0.0
+            || self.quality_thresholds.min_type_consistency > 1.0
+        {
             return Err(crate::CoreError::Configuration {
                 source: anyhow::anyhow!("min_type_consistency must be between 0.0 and 1.0"),
             });
         }
-        
+
         // Validate export settings
         if self.export_settings.csv_delimiter.is_empty() {
             return Err(crate::CoreError::Configuration {
                 source: anyhow::anyhow!("csv_delimiter cannot be empty"),
             });
         }
-        
+
         if self.export_settings.max_file_size_bytes == 0 {
             return Err(crate::CoreError::Configuration {
                 source: anyhow::anyhow!("max_file_size_bytes must be greater than 0"),
             });
         }
-        
+
         Ok(())
     }
-    
+
     /// Create a validated configuration with safe defaults
     ///
     /// This method creates a default configuration and validates it,
@@ -525,71 +541,86 @@ impl GenerationConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     #[test]
     fn test_config_validation_success() {
         let config = GenerationConfig::default();
         assert!(config.validate().is_ok());
     }
-    
+
     #[test]
     fn test_config_validation_invalid_memory() {
-        let mut config = GenerationConfig::default();
-        config.max_memory_bytes = 0;
+        let config = GenerationConfig {
+            max_memory_bytes: 0,
+            ..Default::default()
+        };
         assert!(config.validate().is_err());
-        
-        config.max_memory_bytes = 1024 * 1024 * 1024 * 1024 + 1; // > 1TB
+
+        let config = GenerationConfig {
+            max_memory_bytes: 1024 * 1024 * 1024 * 1024 + 1,
+            ..Default::default()
+        }; // > 1TB
         assert!(config.validate().is_err());
     }
-    
+
     #[test]
     fn test_config_validation_invalid_threads() {
-        let mut config = GenerationConfig::default();
-        config.worker_threads = 0;
+        let config = GenerationConfig {
+            worker_threads: 0,
+            ..Default::default()
+        };
         assert!(config.validate().is_err());
-        
-        config.worker_threads = 129; // > 128
+
+        let config = GenerationConfig {
+            worker_threads: 129,
+            ..Default::default()
+        }; // > 128
         assert!(config.validate().is_err());
     }
-    
+
     #[test]
     fn test_config_validation_invalid_batch_size() {
-        let mut config = GenerationConfig::default();
-        config.batch_size = 0;
+        let config = GenerationConfig {
+            batch_size: 0,
+            ..Default::default()
+        };
         assert!(config.validate().is_err());
-        
-        config.batch_size = 1_000_001; // > 1M
+
+        let config = GenerationConfig {
+            batch_size: 1_000_001,
+            ..Default::default()
+        }; // > 1M
         assert!(config.validate().is_err());
     }
-    
+
     #[test]
     fn test_config_validation_invalid_quality_thresholds() {
         let mut config = GenerationConfig::default();
         config.quality_thresholds.min_quality_score = -0.1;
         assert!(config.validate().is_err());
-        
+
         config.quality_thresholds.min_quality_score = 1.1;
         assert!(config.validate().is_err());
-        
+
         config.quality_thresholds.min_quality_score = 0.8; // Reset
         config.quality_thresholds.max_null_percentage = -0.1;
         assert!(config.validate().is_err());
-        
+
         config.quality_thresholds.max_null_percentage = 1.1;
         assert!(config.validate().is_err());
     }
-    
+
     #[test]
     fn test_config_validation_invalid_export_settings() {
         let mut config = GenerationConfig::default();
         config.export_settings.csv_delimiter = String::new();
         assert!(config.validate().is_err());
-        
+
         config.export_settings.csv_delimiter = ",".to_string(); // Reset
         config.export_settings.max_file_size_bytes = 0;
         assert!(config.validate().is_err());
     }
-    
+
     #[test]
     fn test_validated_default() {
         let config = GenerationConfig::validated_default();

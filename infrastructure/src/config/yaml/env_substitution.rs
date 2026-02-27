@@ -2,9 +2,9 @@
 //!
 //! Supports ${VAR_NAME} and ${VAR_NAME:-default} syntax for environment variable substitution.
 
-use synthetic_data_core::{CoreError, Result};
 use regex::Regex;
 use std::env;
+use synthetic_data_core::{CoreError, Result};
 
 /// Substitute environment variables in YAML content
 ///
@@ -14,13 +14,13 @@ use std::env;
 pub fn substitute_env_vars(content: &str) -> Result<String> {
     // Regex to match ${VAR_NAME} or ${VAR_NAME:-default}
     let var_regex = Regex::new(r"\$\{([^}:]+)(?::-([^}]*))?\}").unwrap();
-    
+
     let mut result = content.to_string();
-    
+
     for cap in var_regex.captures_iter(content) {
         let var_name = cap.get(1).unwrap().as_str();
         let default = cap.get(2).map(|m| m.as_str());
-        
+
         let value = env::var(var_name)
             .or_else(|_| {
                 if let Some(default_val) = default {
@@ -35,35 +35,35 @@ pub fn substitute_env_vars(content: &str) -> Result<String> {
                     var_name
                 ),
             })?;
-        
+
         result = result.replace(&cap[0], &value);
     }
-    
+
     Ok(result)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     #[test]
     fn test_simple_substitution() {
         env::set_var("TEST_VAR", "test_value");
-        
+
         let content = "path: ${TEST_VAR}/data";
         let result = substitute_env_vars(content).unwrap();
         assert_eq!(result, "path: test_value/data");
-        
+
         env::remove_var("TEST_VAR");
     }
-    
+
     #[test]
     fn test_substitution_with_default() {
         let content = "path: ${NONEXISTENT_VAR:-default_value}/data";
         let result = substitute_env_vars(content).unwrap();
         assert_eq!(result, "path: default_value/data");
     }
-    
+
     #[test]
     fn test_substitution_missing_var() {
         let content = "path: ${MISSING_VAR}/data";

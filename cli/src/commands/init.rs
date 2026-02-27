@@ -1,8 +1,8 @@
 //! Init command - Create YAML configuration template
 
-use std::path::PathBuf;
-use std::fs;
 use clap::Parser;
+use std::fs;
+use std::path::PathBuf;
 
 /// Initialize a new YAML configuration file
 #[derive(Parser, Debug)]
@@ -10,11 +10,11 @@ pub struct InitCommand {
     /// Output path for configuration file
     #[arg(short, long, default_value = "config.yaml")]
     pub output: PathBuf,
-    
+
     /// Template to use (e-commerce, iot, financial, etc.)
     #[arg(short, long)]
     pub template: Option<String>,
-    
+
     /// Interactive mode - create config step by step
     #[arg(short, long)]
     pub interactive: bool,
@@ -27,24 +27,30 @@ impl InitCommand {
             println!("📋 Interactive mode not yet implemented");
             println!("   Creating basic template instead...");
         }
-        
+
         let template_content = if let Some(template) = &self.template {
             get_template(template)?
         } else {
             get_basic_template()
         };
-        
+
         // Check if file already exists
         if self.output.exists() {
-            return Err(anyhow::anyhow!("File already exists: {}", self.output.display()));
+            return Err(anyhow::anyhow!(
+                "File already exists: {}",
+                self.output.display()
+            ));
         }
-        
+
         // Write template to file
         fs::write(&self.output, template_content)?;
-        
-        println!("✅ Created configuration template: {}", self.output.display());
+
+        println!(
+            "✅ Created configuration template: {}",
+            self.output.display()
+        );
         println!("   Edit this file to customize your data generation settings");
-        
+
         Ok(())
     }
 }
@@ -55,7 +61,10 @@ fn get_template(name: &str) -> anyhow::Result<String> {
         "e-commerce" => Ok(get_ecommerce_template()),
         "iot" => Ok(get_iot_template()),
         "financial" => Ok(get_financial_template()),
-        _ => Err(anyhow::anyhow!("Unknown template: {}. Available: e-commerce, iot, financial", name)),
+        _ => Err(anyhow::anyhow!(
+            "Unknown template: {}. Available: e-commerce, iot, financial",
+            name
+        )),
     }
 }
 
@@ -110,7 +119,8 @@ validation:
   quality_thresholds:
     min_score: 0.95
     max_null_percentage: 0.05
-"#.to_string()
+"#
+    .to_string()
 }
 
 /// E-commerce template
@@ -198,7 +208,8 @@ validation:
   enabled: true
   quality_thresholds:
     min_score: 0.95
-"#.to_string()
+"#
+    .to_string()
 }
 
 /// IoT template
@@ -245,7 +256,8 @@ export:
     partition_by: ["timestamp"]
   json_schema:
     enabled: true
-"#.to_string()
+"#
+    .to_string()
 }
 
 /// Financial template
@@ -291,5 +303,6 @@ export:
     path: "./output/financial/"
   json_schema:
     enabled: true
-"#.to_string()
+"#
+    .to_string()
 }

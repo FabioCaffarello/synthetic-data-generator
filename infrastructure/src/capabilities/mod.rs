@@ -6,8 +6,7 @@
 //! - Exporters: Export data in various formats
 //! - Schema: JSON Schema generation and validation
 
-pub mod generators;
-pub mod schema;
 pub mod exporters;
+pub mod generators;
 pub mod metrics;
-
+pub mod schema;

@@ -3,11 +3,11 @@
 //! Implements field-to-field correlations using topological sort for
 //! dependency ordering and two-pass generation.
 
-use synthetic_data_core::domain::distributions::{FieldCorrelation, CorrelationType};
-use synthetic_data_core::domain::value_objects::DataValue;
-use synthetic_data_core::{CoreError, Result};
 use super::distribution::DistributionSampler;
 use std::collections::{HashMap, HashSet, VecDeque};
+use synthetic_data_core::domain::distributions::{CorrelationType, FieldCorrelation};
+use synthetic_data_core::domain::value_objects::DataValue;
+use synthetic_data_core::{CoreError, Result};
 
 /// Engine that applies correlation rules between fields
 pub struct CorrelationEngine {
@@ -27,7 +27,9 @@ impl CorrelationEngine {
     /// Determine field generation order using topological sort
     /// Returns (independent_fields, dependent_fields_in_order)
     pub fn generation_order(&self, all_fields: &[String]) -> Result<(Vec<String>, Vec<String>)> {
-        let target_fields: HashSet<&str> = self.correlations.iter()
+        let target_fields: HashSet<&str> = self
+            .correlations
+            .iter()
             .map(|c| c.target_field.as_str())
             .collect();
 
@@ -112,7 +114,9 @@ impl CorrelationEngine {
         target_field: &str,
         source_value: &DataValue,
     ) -> Result<Option<DataValue>> {
-        let correlation = self.correlations.iter()
+        let correlation = self
+            .correlations
+            .iter()
             .find(|c| c.source_field == source_field && c.target_field == target_field);
 
         let correlation = match correlation {
@@ -125,15 +129,20 @@ impl CorrelationEngine {
                 let source_f64 = match source_value {
                     DataValue::Integer(i) => *i as f64,
                     DataValue::Float(f) => *f,
-                    _ => return Err(CoreError::Generation {
-                        message: format!("Linear correlation requires numeric source, got {:?}", source_value.type_name()),
-                    }),
+                    _ => {
+                        return Err(CoreError::Generation {
+                            message: format!(
+                                "Linear correlation requires numeric source, got {:?}",
+                                source_value.type_name()
+                            ),
+                        })
+                    }
                 };
                 let noise_val = self.sampler.sample_f64(
                     &synthetic_data_core::domain::distributions::Distribution::Normal {
                         mean: 0.0,
                         std_dev: *noise,
-                    }
+                    },
                 )?;
                 let result = source_f64 * coefficient + noise_val;
                 Ok(Some(DataValue::Float(result)))
@@ -162,7 +171,8 @@ impl CorrelationEngine {
 
     /// Get all correlations where the given field is a target
     pub fn get_correlations_for_target(&self, target_field: &str) -> Vec<&FieldCorrelation> {
-        self.correlations.iter()
+        self.correlations
+            .iter()
             .filter(|c| c.target_field == target_field)
             .collect()
     }
@@ -224,16 +234,21 @@ mod tests {
 
     #[test]
     fn test_generation_order() {
-        let correlations = vec![
-            FieldCorrelation {
-                source_field: "category".to_string(),
-                target_field: "amount".to_string(),
-                correlation_type: CorrelationType::Linear { coefficient: 1.0, noise: 0.0 },
+        let correlations = vec![FieldCorrelation {
+            source_field: "category".to_string(),
+            target_field: "amount".to_string(),
+            correlation_type: CorrelationType::Linear {
+                coefficient: 1.0,
+                noise: 0.0,
             },
-        ];
+        }];
 
         let engine = CorrelationEngine::new(correlations, Some(42));
-        let fields = vec!["id".to_string(), "category".to_string(), "amount".to_string()];
+        let fields = vec![
+            "id".to_string(),
+            "category".to_string(),
+            "amount".to_string(),
+        ];
         let (independent, dependent) = engine.generation_order(&fields).unwrap();
 
         assert!(independent.contains(&"id".to_string()));
@@ -243,16 +258,19 @@ mod tests {
 
     #[test]
     fn test_linear_correlation() {
-        let correlations = vec![
-            FieldCorrelation {
-                source_field: "x".to_string(),
-                target_field: "y".to_string(),
-                correlation_type: CorrelationType::Linear { coefficient: 2.0, noise: 0.0 },
+        let correlations = vec![FieldCorrelation {
+            source_field: "x".to_string(),
+            target_field: "y".to_string(),
+            correlation_type: CorrelationType::Linear {
+                coefficient: 2.0,
+                noise: 0.0,
             },
-        ];
+        }];
 
         let engine = CorrelationEngine::new(correlations, Some(42));
-        let result = engine.apply_correlation("x", "y", &DataValue::Float(5.0)).unwrap();
+        let result = engine
+            .apply_correlation("x", "y", &DataValue::Float(5.0))
+            .unwrap();
 
         match result {
             Some(DataValue::Float(v)) => assert!((v - 10.0).abs() < 0.01),
@@ -268,20 +286,16 @@ mod tests {
             vec![(DataValue::Float(45.0), 1.0)],
         );
 
-        let correlations = vec![
-            FieldCorrelation {
-                source_field: "category".to_string(),
-                target_field: "amount".to_string(),
-                correlation_type: CorrelationType::Categorical { mapping },
-            },
-        ];
+        let correlations = vec![FieldCorrelation {
+            source_field: "category".to_string(),
+            target_field: "amount".to_string(),
+            correlation_type: CorrelationType::Categorical { mapping },
+        }];
 
         let engine = CorrelationEngine::new(correlations, Some(42));
-        let result = engine.apply_correlation(
-            "category",
-            "amount",
-            &DataValue::String("food".to_string()),
-        ).unwrap();
+        let result = engine
+            .apply_correlation("category", "amount", &DataValue::String("food".to_string()))
+            .unwrap();
 
         match result {
             Some(DataValue::Float(v)) => assert!((v - 45.0).abs() < f64::EPSILON),
@@ -304,12 +318,18 @@ mod tests {
             FieldCorrelation {
                 source_field: "a".to_string(),
                 target_field: "b".to_string(),
-                correlation_type: CorrelationType::Linear { coefficient: 1.0, noise: 0.0 },
+                correlation_type: CorrelationType::Linear {
+                    coefficient: 1.0,
+                    noise: 0.0,
+                },
             },
             FieldCorrelation {
                 source_field: "b".to_string(),
                 target_field: "a".to_string(),
-                correlation_type: CorrelationType::Linear { coefficient: 1.0, noise: 0.0 },
+                correlation_type: CorrelationType::Linear {
+                    coefficient: 1.0,
+                    noise: 0.0,
+                },
             },
         ];
 

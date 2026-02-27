@@ -2,9 +2,9 @@
 //!
 //! Validates data against JSON Schema using the jsonschema crate.
 
-use synthetic_data_core::{domain::*, CoreError, Result};
+use jsonschema::{Draft, JSONSchema};
 use serde_json::{json, Value as JsonValue};
-use jsonschema::{JSONSchema, Draft};
+use synthetic_data_core::{domain::*, CoreError, Result};
 
 /// Validate a DataRow against a JSON Schema
 pub fn validate_row_against_schema(
@@ -15,13 +15,13 @@ pub fn validate_row_against_schema(
 ) -> Result<()> {
     // Convert DataRow to JSON value
     let json_value = row_to_json_value(row, schema, ctx)?;
-    
+
     // Validate against JSON Schema
     if let Err(errors) = json_schema.validate(&json_value) {
         let error_messages: Vec<String> = errors
             .map(|e| format!("{}: {}", e.instance_path, e))
             .collect();
-        
+
         return Err(CoreError::Validation {
             message: format!(
                 "Row validation failed against JSON Schema:\n  - {}",
@@ -29,22 +29,19 @@ pub fn validate_row_against_schema(
             ),
         });
     }
-    
+
     Ok(())
 }
 
 /// Validate a DataValue against JSON Schema (for a single field)
-pub fn validate_value_against_schema(
-    value: &DataValue,
-    field_schema: &JSONSchema,
-) -> Result<()> {
+pub fn validate_value_against_schema(value: &DataValue, field_schema: &JSONSchema) -> Result<()> {
     let json_value = data_value_to_json_value(value);
-    
+
     if let Err(errors) = field_schema.validate(&json_value) {
         let error_messages: Vec<String> = errors
             .map(|e| format!("{}: {}", e.instance_path, e))
             .collect();
-        
+
         return Err(CoreError::Validation {
             message: format!(
                 "Value validation failed:\n  - {}",
@@ -52,29 +49,32 @@ pub fn validate_value_against_schema(
             ),
         });
     }
-    
+
     Ok(())
 }
 
 /// Convert DataRow to JSON value
 fn row_to_json_value(
     row: &DataRow,
-    schema: &DataSchema,
+    _schema: &DataSchema,
     ctx: &GenerationContext,
 ) -> Result<JsonValue> {
     let mut obj = serde_json::Map::new();
-    
+
     // Add row metadata
     obj.insert("id".to_string(), json!(row.id.to_string()));
     obj.insert("sequence".to_string(), json!(row.sequence));
-    obj.insert("generated_at".to_string(), json!(row.generated_at.to_rfc3339()));
-    
+    obj.insert(
+        "generated_at".to_string(),
+        json!(row.generated_at.to_rfc3339()),
+    );
+
     // Add field values
     let fields_map = row.fields.to_vec(Some(&ctx.field_names));
     for (field_name, value) in fields_map {
         obj.insert(field_name.clone(), data_value_to_json_value(value));
     }
-    
+
     Ok(JsonValue::Object(obj))
 }
 
@@ -113,15 +113,12 @@ pub fn compile_json_schema(schema_json: &JsonValue) -> Result<JSONSchema> {
 }
 
 /// Validate JSON value against JSON Schema
-pub fn validate_json_against_schema(
-    value: &JsonValue,
-    schema: &JSONSchema,
-) -> Result<()> {
+pub fn validate_json_against_schema(value: &JsonValue, schema: &JSONSchema) -> Result<()> {
     if let Err(errors) = schema.validate(value) {
         let error_messages: Vec<String> = errors
             .map(|e| format!("{}: {}", e.instance_path, e))
             .collect();
-        
+
         return Err(CoreError::Validation {
             message: format!(
                 "JSON validation failed:\n  - {}",
@@ -129,15 +126,14 @@ pub fn validate_json_against_schema(
             ),
         });
     }
-    
+
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use synthetic_data_core::domain::*;
-    
+
     #[test]
     fn test_validate_json_against_schema() {
         let schema_json = json!({
@@ -154,16 +150,16 @@ mod tests {
             },
             "required": ["name"]
         });
-        
+
         let schema = compile_json_schema(&schema_json).unwrap();
-        
+
         // Valid value
         let valid = json!({
             "name": "John",
             "age": 30
         });
         assert!(validate_json_against_schema(&valid, &schema).is_ok());
-        
+
         // Invalid value (missing required field)
         let invalid = json!({
             "age": 30

@@ -2,13 +2,13 @@
 //!
 //! Generates UUID values (v4 random by default, v1 time-based optional).
 
-use synthetic_data_core::{domain::*, CoreError, Result};
-use synthetic_data_core::domain::value_objects::UuidVersion;
-use uuid::Uuid;
 use rand::Rng;
-use rand_chacha::ChaCha8Rng;
 use rand::SeedableRng;
+use rand_chacha::ChaCha8Rng;
 use std::sync::Mutex;
+use synthetic_data_core::domain::value_objects::UuidVersion;
+use synthetic_data_core::{domain::*, CoreError, Result};
+use uuid::Uuid;
 
 /// UUID generator
 pub struct UuidGenerator {
@@ -23,12 +23,12 @@ impl UuidGenerator {
         } else {
             ChaCha8Rng::seed_from_u64(rand::random())
         };
-        
+
         Self {
             rng: Mutex::new(rng),
         }
     }
-    
+
     /// Generate a single UUID value
     pub fn generate(&self, field: &FieldDefinition) -> Result<Uuid> {
         match &field.field_type {
@@ -63,14 +63,14 @@ impl UuidGenerator {
             }),
         }
     }
-    
+
     /// Generate a batch of UUID values (synchronous, optimized)
     pub fn generate_batch_sync(&self, field: &FieldDefinition, count: usize) -> Result<Vec<Uuid>> {
         match &field.field_type {
             FieldType::Uuid { version } => {
                 let mut rng = self.rng.lock().unwrap();
                 let mut values = Vec::with_capacity(count);
-                
+
                 match version {
                     UuidVersion::Random => {
                         for _ in 0..count {
@@ -92,7 +92,7 @@ impl UuidGenerator {
                         }
                     }
                 }
-                
+
                 Ok(values)
             }
             _ => Err(CoreError::Generation {
@@ -105,7 +105,7 @@ impl UuidGenerator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     #[test]
     fn test_generate_uuid() {
         let gen = UuidGenerator::new(Some(42));
@@ -119,11 +119,11 @@ mod tests {
             default: None,
             description: None,
         };
-        
+
         let value = gen.generate(&field).unwrap();
         assert!(!value.as_bytes().iter().all(|&b| b == 0)); // Not all zeros
     }
-    
+
     #[test]
     fn test_generate_batch() {
         let gen = UuidGenerator::new(Some(42));
@@ -137,10 +137,10 @@ mod tests {
             default: None,
             description: None,
         };
-        
+
         let values = gen.generate_batch_sync(&field, 100).unwrap();
         assert_eq!(values.len(), 100);
-        
+
         // Check uniqueness (with seed, they should be deterministic but unique)
         let unique_count: std::collections::HashSet<_> = values.iter().collect();
         assert_eq!(unique_count.len(), 100); // All should be unique

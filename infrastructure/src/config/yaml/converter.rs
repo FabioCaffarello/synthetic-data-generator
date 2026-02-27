@@ -3,35 +3,43 @@
 //! Converts YAML GenerationConfig to domain DataSchema structures,
 //! including distribution, correlation, and temporal pattern configurations.
 
-use synthetic_data_core::{config::*, domain::*, CoreError, Result};
-use synthetic_data_core::domain::value_objects::{FieldType, FieldConstraint, StringPattern, UuidVersion, JsonSchema as DomainJsonSchema};
-use synthetic_data_core::domain::distributions::{Distribution, CorrelationType, FieldCorrelation, TemporalPattern};
 use serde_json;
+use synthetic_data_core::domain::distributions::{
+    CorrelationType, Distribution, FieldCorrelation, TemporalPattern,
+};
+use synthetic_data_core::domain::value_objects::{
+    FieldConstraint, FieldType, JsonSchema as DomainJsonSchema, StringPattern, UuidVersion,
+};
+use synthetic_data_core::{config::*, domain::*, CoreError, Result};
 
 /// Convert YAML GenerationConfig to domain DataSchema
 pub fn convert_config_to_schema(yaml_config: &SchemaConfig) -> Result<DataSchema> {
-    let version = yaml_config.version.clone().unwrap_or_else(|| "1.0".to_string());
+    let version = yaml_config
+        .version
+        .clone()
+        .unwrap_or_else(|| "1.0".to_string());
     let mut schema = DataSchema::new(yaml_config.name.clone(), version);
-    
+
     // Convert fields
     for field_config in &yaml_config.fields {
         let field_type = convert_field_type(&field_config.field_type)?;
-        
+
         // Convert constraints
         let mut constraints = Vec::new();
         if let Some(config_constraints) = &field_config.constraints {
             for constraint_config in config_constraints {
-                if let Some(constraint) = convert_field_constraint(constraint_config, field_config)? {
+                if let Some(constraint) = convert_field_constraint(constraint_config, field_config)?
+                {
                     constraints.push(constraint);
                 }
             }
         }
-        
+
         // Handle required constraint
         if field_config.required.unwrap_or(false) {
             constraints.push(FieldConstraint::NotNull);
         }
-        
+
         let field_def = FieldDefinition {
             name: field_config.name.clone(),
             field_type,
@@ -40,63 +48,80 @@ pub fn convert_config_to_schema(yaml_config: &SchemaConfig) -> Result<DataSchema
             default: None, // TODO: Convert default strategy
             description: field_config.description.clone(),
         };
-        
+
         schema.add_field(field_def)?;
     }
-    
+
     Ok(schema)
 }
 
 /// Convert FieldTypeConfig to FieldType
 fn convert_field_type(field_type_config: &FieldTypeConfig) -> Result<FieldType> {
     match field_type_config {
-        FieldTypeConfig::String { min_length, max_length, pattern } => {
+        FieldTypeConfig::String {
+            min_length,
+            max_length,
+            pattern,
+        } => {
             let pattern = if let Some(p) = pattern {
                 convert_string_pattern(p)?
             } else {
                 None
             };
-            
+
             Ok(FieldType::String {
                 min_length: *min_length,
                 max_length: *max_length,
                 pattern,
             })
         }
-        FieldTypeConfig::Integer { min, max, distribution: _ } => {
-            Ok(FieldType::Integer {
-                min: *min,
-                max: *max,
-            })
-        }
-        FieldTypeConfig::Float { min, max, precision, distribution: _ } => {
-            Ok(FieldType::Float {
-                min: *min,
-                max: *max,
-                precision: *precision,
-            })
-        }
-        FieldTypeConfig::Boolean { true_probability } => {
-            Ok(FieldType::Boolean {
-                true_probability: true_probability.clone(),
-            })
-        }
+        FieldTypeConfig::Integer {
+            min,
+            max,
+            distribution: _,
+        } => Ok(FieldType::Integer {
+            min: *min,
+            max: *max,
+        }),
+        FieldTypeConfig::Float {
+            min,
+            max,
+            precision,
+            distribution: _,
+        } => Ok(FieldType::Float {
+            min: *min,
+            max: *max,
+            precision: *precision,
+        }),
+        FieldTypeConfig::Boolean { true_probability } => Ok(FieldType::Boolean {
+            true_probability: *true_probability,
+        }),
         FieldTypeConfig::DateTime { range, format } => {
-            let start = range.as_ref().and_then(|r| r.start.as_ref())
+            let start = range
+                .as_ref()
+                .and_then(|r| r.start.as_ref())
                 .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
                 .map(|dt| dt.with_timezone(&chrono::Utc));
-            let end = range.as_ref().and_then(|r| r.end.as_ref())
+            let end = range
+                .as_ref()
+                .and_then(|r| r.end.as_ref())
                 .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
                 .map(|dt| dt.with_timezone(&chrono::Utc));
-            
-            Ok(FieldType::DateTime { start, end, format: format.clone() })
+
+            Ok(FieldType::DateTime {
+                start,
+                end,
+                format: format.clone(),
+            })
         }
         FieldTypeConfig::Uuid { version } => {
             let uuid_version = match version.as_deref().unwrap_or("random") {
                 "time_based" | "time-based" => UuidVersion::TimeBased,
                 _ => UuidVersion::Random,
             };
-            Ok(FieldType::Uuid { version: uuid_version })
+            Ok(FieldType::Uuid {
+                version: uuid_version,
+            })
         }
         FieldTypeConfig::Reference { reference } => {
             // Reference fields will be resolved during generation
@@ -105,7 +130,11 @@ fn convert_field_type(field_type_config: &FieldTypeConfig) -> Result<FieldType> 
                 transform: None,
             })
         }
-        FieldTypeConfig::Array { element_type, min_length, max_length } => {
+        FieldTypeConfig::Array {
+            element_type,
+            min_length,
+            max_length,
+        } => {
             let inner_type = convert_field_type(element_type)?;
             Ok(FieldType::Array {
                 element_type: Box::new(inner_type),
@@ -123,37 +152,31 @@ fn convert_field_type(field_type_config: &FieldTypeConfig) -> Result<FieldType> 
                     required: obj_field.required.unwrap_or(false),
                 });
             }
-            Ok(FieldType::Object { fields: object_fields })
-        }
-        FieldTypeConfig::Json { schema } => {
-            Ok(FieldType::Json {
-                schema: schema.as_ref().map(|s| DomainJsonSchema {
-                    schema: s.clone(),
-                }),
+            Ok(FieldType::Object {
+                fields: object_fields,
             })
         }
+        FieldTypeConfig::Json { schema } => Ok(FieldType::Json {
+            schema: schema
+                .as_ref()
+                .map(|s| DomainJsonSchema { schema: s.clone() }),
+        }),
     }
 }
 
 /// Convert StringPatternConfig to StringPattern
 fn convert_string_pattern(pattern_config: &StringPatternConfig) -> Result<Option<StringPattern>> {
     match pattern_config {
-        StringPatternConfig::Simple(s) => {
-            match s.as_str() {
-                "email" => Ok(Some(StringPattern::Email)),
-                "username" => Ok(Some(StringPattern::Username)),
-                _ => Ok(Some(StringPattern::Custom(s.clone()))),
-            }
-        }
-        StringPatternConfig::Regex { regex } => {
-            Ok(Some(StringPattern::Regex(regex.clone())))
-        }
+        StringPatternConfig::Simple(s) => match s.as_str() {
+            "email" => Ok(Some(StringPattern::Email)),
+            "username" => Ok(Some(StringPattern::Username)),
+            _ => Ok(Some(StringPattern::Custom(s.clone()))),
+        },
+        StringPatternConfig::Regex { regex } => Ok(Some(StringPattern::Regex(regex.clone()))),
         StringPatternConfig::Template { template } => {
             Ok(Some(StringPattern::Template(template.clone())))
         }
-        StringPatternConfig::Enum { values } => {
-            Ok(Some(StringPattern::Enum(values.clone())))
-        }
+        StringPatternConfig::Enum { values } => Ok(Some(StringPattern::Enum(values.clone()))),
     }
 }
 
@@ -163,33 +186,26 @@ fn convert_field_constraint(
     _field: &FieldConfig,
 ) -> Result<Option<FieldConstraint>> {
     match constraint_config {
-        FieldConstraintConfig::Simple(s) => {
-            match s.as_str() {
-                "unique" => Ok(Some(FieldConstraint::Unique)),
-                "not_null" | "not-null" => Ok(Some(FieldConstraint::NotNull)),
-                _ => Ok(None),
-            }
-        }
-        FieldConstraintConfig::Length { min, max } => {
-            Ok(Some(FieldConstraint::Length {
-                min: *min,
-                max: *max,
-            }))
-        }
-        FieldConstraintConfig::Range { min, max } => {
-            Ok(Some(FieldConstraint::Range {
-                min: *min,
-                max: *max,
-            }))
-        }
+        FieldConstraintConfig::Simple(s) => match s.as_str() {
+            "unique" => Ok(Some(FieldConstraint::Unique)),
+            "not_null" | "not-null" => Ok(Some(FieldConstraint::NotNull)),
+            _ => Ok(None),
+        },
+        FieldConstraintConfig::Length { min, max } => Ok(Some(FieldConstraint::Length {
+            min: *min,
+            max: *max,
+        })),
+        FieldConstraintConfig::Range { min, max } => Ok(Some(FieldConstraint::Range {
+            min: *min,
+            max: *max,
+        })),
         FieldConstraintConfig::Pattern { pattern } => {
             Ok(Some(FieldConstraint::Pattern(pattern.clone())))
         }
         FieldConstraintConfig::Enum { values } => {
             // Convert JSON values to DataValue
-            let data_values: Result<Vec<DataValue>> = values.iter()
-                .map(|v| json_value_to_data_value(v))
-                .collect();
+            let data_values: Result<Vec<DataValue>> =
+                values.iter().map(json_value_to_data_value).collect();
             Ok(Some(FieldConstraint::Enum(data_values?)))
         }
     }
@@ -213,9 +229,7 @@ fn json_value_to_data_value(value: &serde_json::Value) -> Result<DataValue> {
         serde_json::Value::Bool(b) => Ok(DataValue::Boolean(*b)),
         serde_json::Value::Null => Ok(DataValue::Null),
         serde_json::Value::Array(arr) => {
-            let values: Result<Vec<DataValue>> = arr.iter()
-                .map(json_value_to_data_value)
-                .collect();
+            let values: Result<Vec<DataValue>> = arr.iter().map(json_value_to_data_value).collect();
             Ok(DataValue::Array(values?))
         }
         serde_json::Value::Object(obj) => {
@@ -236,18 +250,22 @@ pub fn convert_distribution(dist_config: &DistributionConfig) -> Result<Distribu
             let mean = dist_config.mean.ok_or_else(|| CoreError::Configuration {
                 source: anyhow::anyhow!("Normal distribution requires 'mean' parameter"),
             })?;
-            let std_dev = dist_config.std_dev.ok_or_else(|| CoreError::Configuration {
-                source: anyhow::anyhow!("Normal distribution requires 'std_dev' parameter"),
-            })?;
+            let std_dev = dist_config
+                .std_dev
+                .ok_or_else(|| CoreError::Configuration {
+                    source: anyhow::anyhow!("Normal distribution requires 'std_dev' parameter"),
+                })?;
             Ok(Distribution::Normal { mean, std_dev })
         }
         "lognormal" | "log_normal" => {
             let mean = dist_config.mean.ok_or_else(|| CoreError::Configuration {
                 source: anyhow::anyhow!("LogNormal distribution requires 'mean' parameter"),
             })?;
-            let std_dev = dist_config.std_dev.ok_or_else(|| CoreError::Configuration {
-                source: anyhow::anyhow!("LogNormal distribution requires 'std_dev' parameter"),
-            })?;
+            let std_dev = dist_config
+                .std_dev
+                .ok_or_else(|| CoreError::Configuration {
+                    source: anyhow::anyhow!("LogNormal distribution requires 'std_dev' parameter"),
+                })?;
             Ok(Distribution::LogNormal { mean, std_dev })
         }
         "exponential" => {
@@ -288,18 +306,31 @@ pub fn convert_distribution(dist_config: &DistributionConfig) -> Result<Distribu
 pub fn convert_correlation(corr_config: &CorrelationConfig) -> Result<FieldCorrelation> {
     let correlation_type = match corr_config.correlation_type.as_str() {
         "linear" => {
-            let params = corr_config.params.as_ref().unwrap_or(&serde_json::Value::Null);
-            let coefficient = params.get("coefficient").and_then(|v| v.as_f64()).unwrap_or(1.0);
+            let params = corr_config
+                .params
+                .as_ref()
+                .unwrap_or(&serde_json::Value::Null);
+            let coefficient = params
+                .get("coefficient")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(1.0);
             let noise = params.get("noise").and_then(|v| v.as_f64()).unwrap_or(0.0);
             CorrelationType::Linear { coefficient, noise }
         }
         "categorical" => {
-            let params = corr_config.params.as_ref().ok_or_else(|| CoreError::Configuration {
-                source: anyhow::anyhow!("Categorical correlation requires 'params' with 'mapping'"),
-            })?;
-            let mapping_value = params.get("mapping").ok_or_else(|| CoreError::Configuration {
-                source: anyhow::anyhow!("Categorical correlation requires 'mapping' in params"),
-            })?;
+            let params = corr_config
+                .params
+                .as_ref()
+                .ok_or_else(|| CoreError::Configuration {
+                    source: anyhow::anyhow!(
+                        "Categorical correlation requires 'params' with 'mapping'"
+                    ),
+                })?;
+            let mapping_value = params
+                .get("mapping")
+                .ok_or_else(|| CoreError::Configuration {
+                    source: anyhow::anyhow!("Categorical correlation requires 'mapping' in params"),
+                })?;
 
             let mut mapping = std::collections::HashMap::new();
             if let Some(obj) = mapping_value.as_object() {
@@ -309,17 +340,24 @@ pub fn convert_correlation(corr_config: &CorrelationConfig) -> Result<FieldCorre
 
                     if let Some(val_obj) = val.as_object() {
                         let mean = val_obj.get("mean").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                        let std_dev = val_obj.get("std_dev").and_then(|v| v.as_f64()).unwrap_or(1.0);
+                        let std_dev = val_obj
+                            .get("std_dev")
+                            .and_then(|v| v.as_f64())
+                            .unwrap_or(1.0);
                         weighted_values.push((DataValue::Float(mean), 1.0));
                         weighted_values.push((DataValue::Float(std_dev), 0.0));
                     } else if let Some(arr) = val.as_array() {
                         for item in arr {
                             if let Some(item_obj) = item.as_object() {
-                                let value = item_obj.get("value")
-                                    .map(|v| json_value_to_data_value(v))
+                                let value = item_obj
+                                    .get("value")
+                                    .map(json_value_to_data_value)
                                     .transpose()?
                                     .unwrap_or(DataValue::Null);
-                                let weight = item_obj.get("weight").and_then(|v| v.as_f64()).unwrap_or(1.0);
+                                let weight = item_obj
+                                    .get("weight")
+                                    .and_then(|v| v.as_f64())
+                                    .unwrap_or(1.0);
                                 weighted_values.push((value, weight));
                             }
                         }
@@ -332,8 +370,12 @@ pub fn convert_correlation(corr_config: &CorrelationConfig) -> Result<FieldCorre
             CorrelationType::Categorical { mapping }
         }
         "derived" => {
-            let params = corr_config.params.as_ref().unwrap_or(&serde_json::Value::Null);
-            let expression = params.get("expression")
+            let params = corr_config
+                .params
+                .as_ref()
+                .unwrap_or(&serde_json::Value::Null);
+            let expression = params
+                .get("expression")
                 .and_then(|v| v.as_str())
                 .unwrap_or("source")
                 .to_string();
@@ -358,13 +400,19 @@ pub fn convert_temporal(temporal_config: &TemporalConfig) -> Result<TemporalPatt
     match temporal_config.pattern.as_str() {
         "uniform" => Ok(TemporalPattern::Uniform),
         "business_hours" => {
-            let timezone = temporal_config.timezone.clone().unwrap_or_else(|| "UTC".to_string());
+            let timezone = temporal_config
+                .timezone
+                .clone()
+                .unwrap_or_else(|| "UTC".to_string());
             Ok(TemporalPattern::BusinessHours { timezone })
         }
         "seasonal" => {
             let period_days = temporal_config.period_days.unwrap_or(365);
             let amplitude = temporal_config.amplitude.unwrap_or(0.5);
-            Ok(TemporalPattern::Seasonal { period_days, amplitude })
+            Ok(TemporalPattern::Seasonal {
+                period_days,
+                amplitude,
+            })
         }
         "trend" => {
             let slope = temporal_config.slope.unwrap_or(1.0);
@@ -374,10 +422,16 @@ pub fn convert_temporal(temporal_config: &TemporalConfig) -> Result<TemporalPatt
         "burst" => {
             let probability = temporal_config.probability.unwrap_or(0.1);
             let burst_size_range = temporal_config.burst_size_range.unwrap_or((5, 20));
-            Ok(TemporalPattern::Burst { probability, burst_size_range })
+            Ok(TemporalPattern::Burst {
+                probability,
+                burst_size_range,
+            })
         }
         "weekday_weighted" => {
-            let weights_vec = temporal_config.weekday_weights.clone().unwrap_or_else(|| vec![1.0; 7]);
+            let weights_vec = temporal_config
+                .weekday_weights
+                .clone()
+                .unwrap_or_else(|| vec![1.0; 7]);
             let mut weights = [1.0_f64; 7];
             for (i, &w) in weights_vec.iter().enumerate().take(7) {
                 weights[i] = w;
@@ -401,13 +455,11 @@ pub fn convert_correlations(schema_config: &SchemaConfig) -> Result<Vec<FieldCor
 /// Extract distribution config for a specific field if present
 pub fn get_field_distribution(field_config: &FieldConfig) -> Result<Option<Distribution>> {
     match &field_config.field_type {
-        FieldTypeConfig::Integer { distribution, .. } |
-        FieldTypeConfig::Float { distribution, .. } => {
-            match distribution {
-                Some(dist_config) => Ok(Some(convert_distribution(dist_config)?)),
-                None => Ok(None),
-            }
-        }
+        FieldTypeConfig::Integer { distribution, .. }
+        | FieldTypeConfig::Float { distribution, .. } => match distribution {
+            Some(dist_config) => Ok(Some(convert_distribution(dist_config)?)),
+            None => Ok(None),
+        },
         _ => Ok(None),
     }
 }
@@ -430,7 +482,7 @@ mod tests {
             default: None,
             description: Some("Email address".to_string()),
         };
-        
+
         let field_type = convert_field_type(&field_config.field_type).unwrap();
         match field_type {
             FieldType::String { pattern, .. } => {

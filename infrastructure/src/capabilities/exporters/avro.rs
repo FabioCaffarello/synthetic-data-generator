@@ -3,17 +3,22 @@
 //! Exports DataSet to Apache Avro format with self-describing schema
 //! embedded in the file header.
 
-use synthetic_data_core::{ports::*, domain::*, Result, CoreError};
-use async_trait::async_trait;
 use apache_avro::{
     types::{Record, Value as AvroValue},
     Schema as AvroSchema, Writer as AvroWriter,
 };
-use std::collections::HashMap;
+use async_trait::async_trait;
+use synthetic_data_core::{domain::*, ports::*, CoreError, Result};
 
 /// Avro exporter with embedded schema
 pub struct AvroExporter {
     codec: apache_avro::Codec,
+}
+
+impl Default for AvroExporter {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl AvroExporter {
@@ -29,8 +34,6 @@ impl AvroExporter {
         let codec = match codec_name.to_lowercase().as_str() {
             "null" | "none" => apache_avro::Codec::Null,
             "deflate" | "gzip" => apache_avro::Codec::Deflate,
-            #[cfg(feature = "snappy")]
-            "snappy" => apache_avro::Codec::Snappy,
             _ => apache_avro::Codec::Deflate,
         };
 
@@ -39,20 +42,25 @@ impl AvroExporter {
 
     /// Convert a DataSchema to Avro Schema JSON string
     fn to_avro_schema_json(&self, schema: &DataSchema) -> String {
-        let fields: Vec<serde_json::Value> = schema.fields.iter().map(|field| {
-            let avro_type = self.field_type_to_avro(&field.field_type, field.required);
-            serde_json::json!({
-                "name": field.name,
-                "type": avro_type,
+        let fields: Vec<serde_json::Value> = schema
+            .fields
+            .iter()
+            .map(|field| {
+                let avro_type = self.field_type_to_avro(&field.field_type, field.required);
+                serde_json::json!({
+                    "name": field.name,
+                    "type": avro_type,
+                })
             })
-        }).collect();
+            .collect();
 
         serde_json::json!({
             "type": "record",
             "name": schema.name,
             "namespace": "io.motiflow.syngen",
             "fields": fields,
-        }).to_string()
+        })
+        .to_string()
     }
 
     /// Convert FieldType to Avro type representation
@@ -84,7 +92,7 @@ impl AvroExporter {
     }
 
     /// Convert a DataValue to an AvroValue
-    fn data_value_to_avro(&self, value: &DataValue, field_type: &FieldType) -> AvroValue {
+    fn data_value_to_avro(&self, value: &DataValue, _field_type: &FieldType) -> AvroValue {
         match value {
             DataValue::String(s) => AvroValue::String(s.clone()),
             DataValue::Integer(i) => AvroValue::Long(*i),
@@ -119,8 +127,8 @@ impl DataExporterPort for AvroExporter {
         schema_path: Option<&str>,
     ) -> Result<ExportResult> {
         let avro_schema_json = self.to_avro_schema_json(&dataset.schema);
-        let avro_schema = AvroSchema::parse_str(&avro_schema_json)
-            .map_err(|e| CoreError::Export {
+        let avro_schema =
+            AvroSchema::parse_str(&avro_schema_json).map_err(|e| CoreError::Export {
                 message: format!("Failed to parse Avro schema: {}", e),
             })?;
 
@@ -130,20 +138,18 @@ impl DataExporterPort for AvroExporter {
             format!("{}.avro", output_path)
         };
 
-        let file = std::fs::File::create(&avro_path)
-            .map_err(|e| CoreError::Io {
-                message: format!("Failed to create Avro file: {}", e),
-            })?;
+        let file = std::fs::File::create(&avro_path).map_err(|e| CoreError::Io {
+            message: format!("Failed to create Avro file: {}", e),
+        })?;
 
         let mut writer = AvroWriter::with_codec(&avro_schema, file, self.codec);
 
         let ctx = GenerationContext::from_schema(&dataset.schema);
 
         for row in &dataset.rows {
-            let mut record = Record::new(&avro_schema)
-                .ok_or_else(|| CoreError::Export {
-                    message: "Failed to create Avro record".to_string(),
-                })?;
+            let mut record = Record::new(&avro_schema).ok_or_else(|| CoreError::Export {
+                message: "Failed to create Avro record".to_string(),
+            })?;
 
             for field_def in &dataset.schema.fields {
                 if let Some(value) = row.get_field(&field_def.name, Some(&ctx)) {
@@ -158,33 +164,31 @@ impl DataExporterPort for AvroExporter {
                 }
             }
 
-            writer.append(record)
-                .map_err(|e| CoreError::Export {
-                    message: format!("Failed to write Avro record: {}", e),
-                })?;
+            writer.append(record).map_err(|e| CoreError::Export {
+                message: format!("Failed to write Avro record: {}", e),
+            })?;
         }
 
-        writer.flush()
-            .map_err(|e| CoreError::Export {
-                message: format!("Failed to flush Avro writer: {}", e),
-            })?;
+        writer.flush().map_err(|e| CoreError::Export {
+            message: format!("Failed to flush Avro writer: {}", e),
+        })?;
 
-        let file_size = std::fs::metadata(&avro_path)
-            .map(|m| m.len())
-            .unwrap_or(0);
+        let file_size = std::fs::metadata(&avro_path).map(|m| m.len()).unwrap_or(0);
 
         // Write JSON Schema
         let default_schema_path = format!("{}.schema.json", output_path);
         let schema_output = schema_path.unwrap_or(&default_schema_path);
-        let json_schema_gen = super::super::schema::json_schema::generator::generate_json_schema(&dataset.schema, None)?;
-        let schema_json = serde_json::to_string_pretty(&json_schema_gen)
-            .map_err(|e| CoreError::Export {
+        let json_schema_gen = super::super::schema::json_schema::generator::generate_json_schema(
+            &dataset.schema,
+            None,
+        )?;
+        let schema_json =
+            serde_json::to_string_pretty(&json_schema_gen).map_err(|e| CoreError::Export {
                 message: format!("Failed to serialize JSON Schema: {}", e),
             })?;
-        std::fs::write(schema_output, &schema_json)
-            .map_err(|e| CoreError::Io {
-                message: format!("Failed to write JSON Schema: {}", e),
-            })?;
+        std::fs::write(schema_output, &schema_json).map_err(|e| CoreError::Io {
+            message: format!("Failed to write JSON Schema: {}", e),
+        })?;
 
         Ok(ExportResult {
             data_path: avro_path,
@@ -206,19 +210,39 @@ mod tests {
 
         let schema = DataSchemaBuilder::new("test_avro".to_string(), "1.0".to_string())
             .add_field(
-                FieldDefinitionBuilder::new("id".to_string(), FieldType::Integer { min: Some(1), max: Some(100) })
-                    .required(true)
-                    .build()
+                FieldDefinitionBuilder::new(
+                    "id".to_string(),
+                    FieldType::Integer {
+                        min: Some(1),
+                        max: Some(100),
+                    },
+                )
+                .required(true)
+                .build(),
             )
             .add_field(
-                FieldDefinitionBuilder::new("name".to_string(), FieldType::String { min_length: Some(3), max_length: Some(20), pattern: None })
-                    .required(true)
-                    .build()
+                FieldDefinitionBuilder::new(
+                    "name".to_string(),
+                    FieldType::String {
+                        min_length: Some(3),
+                        max_length: Some(20),
+                        pattern: None,
+                    },
+                )
+                .required(true)
+                .build(),
             )
             .add_field(
-                FieldDefinitionBuilder::new("score".to_string(), FieldType::Float { min: Some(0.0), max: Some(100.0), precision: None })
-                    .required(true)
-                    .build()
+                FieldDefinitionBuilder::new(
+                    "score".to_string(),
+                    FieldType::Float {
+                        min: Some(0.0),
+                        max: Some(100.0),
+                        precision: None,
+                    },
+                )
+                .required(true)
+                .build(),
             )
             .build()
             .unwrap();
@@ -229,12 +253,22 @@ mod tests {
         for i in 0..10 {
             let mut row = DataRow::new();
             row.set_field("id".to_string(), DataValue::Integer(i), Some(&ctx));
-            row.set_field("name".to_string(), DataValue::String(format!("user_{}", i)), Some(&ctx));
-            row.set_field("score".to_string(), DataValue::Float(i as f64 * 10.0), Some(&ctx));
+            row.set_field(
+                "name".to_string(),
+                DataValue::String(format!("user_{}", i)),
+                Some(&ctx),
+            );
+            row.set_field(
+                "score".to_string(),
+                DataValue::Float(i as f64 * 10.0),
+                Some(&ctx),
+            );
             dataset.add_row(row).unwrap();
         }
 
-        let result = exporter.export_dataset(&dataset, "/tmp/test_syngen_avro").await?;
+        let result = exporter
+            .export_dataset(&dataset, "/tmp/test_syngen_avro")
+            .await?;
         assert_eq!(result.row_count, 10);
         assert!(result.file_size_bytes > 0);
 

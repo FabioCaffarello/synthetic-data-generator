@@ -4,11 +4,11 @@
 //! configuration validation, and system status.
 
 use axum::{
-    extract::State,
     extract::Path,
+    extract::State,
     http::StatusCode,
     response::Json,
-    routing::{get, post, delete},
+    routing::{delete, get, post},
     Router,
 };
 use serde::{Deserialize, Serialize};
@@ -121,23 +121,20 @@ async fn delete_session(
             session_id: id,
             status: "closed".to_string(),
         })),
-        None => Err((
-            StatusCode::NOT_FOUND,
-            format!("Session {} not found", id),
-        )),
+        None => Err((StatusCode::NOT_FOUND, format!("Session {} not found", id))),
     }
 }
 
 /// Prometheus metrics endpoint
 async fn prometheus_metrics(State(state): State<AppState>) -> String {
-    state.metrics.set_active_sessions(state.session_manager.active_count());
+    state
+        .metrics
+        .set_active_sessions(state.session_manager.active_count());
     state.metrics.render()
 }
 
 /// Validate a YAML configuration
-async fn validate_config(
-    body: String,
-) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+async fn validate_config(body: String) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     match serde_yaml::from_str::<synthetic_data_core::config::GenerationConfig>(&body) {
         Ok(config) => match config.validate() {
             Ok(()) => Ok(Json(serde_json::json!({
@@ -149,9 +146,6 @@ async fn validate_config(
                 "error": e.to_string(),
             }))),
         },
-        Err(e) => Err((
-            StatusCode::BAD_REQUEST,
-            format!("Invalid YAML: {}", e),
-        )),
+        Err(e) => Err((StatusCode::BAD_REQUEST, format!("Invalid YAML: {}", e))),
     }
 }

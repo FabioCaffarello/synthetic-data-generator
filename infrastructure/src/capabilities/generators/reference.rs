@@ -2,13 +2,13 @@
 //!
 //! Resolves FieldType::Reference by looking up values from previously generated data.
 
-use synthetic_data_core::domain::value_objects::{DataValue, ValueTransform, MathOperation};
-use synthetic_data_core::{CoreError, Result};
 use rand::Rng;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use std::collections::HashMap;
 use std::sync::Mutex;
+use synthetic_data_core::domain::value_objects::{DataValue, MathOperation, ValueTransform};
+use synthetic_data_core::{CoreError, Result};
 
 /// Resolves reference fields by looking up values in generated data
 pub struct ReferenceResolver {
@@ -33,7 +33,12 @@ impl ReferenceResolver {
     }
 
     /// Register generated values for a field (for cross-schema references)
-    pub fn register_field_values(&self, schema_name: &str, field_name: &str, values: Vec<DataValue>) {
+    pub fn register_field_values(
+        &self,
+        schema_name: &str,
+        field_name: &str,
+        values: Vec<DataValue>,
+    ) {
         let key = format!("{}.{}", schema_name, field_name);
         let mut cache = self.dataset_cache.lock().unwrap();
         cache.insert(key, values);
@@ -46,7 +51,8 @@ impl ReferenceResolver {
         transform: Option<&ValueTransform>,
         row_values: &HashMap<String, DataValue>,
     ) -> Result<DataValue> {
-        let source_value = row_values.get(field_name)
+        let source_value = row_values
+            .get(field_name)
             .ok_or_else(|| CoreError::Generation {
                 message: format!("Referenced field '{}' not found in current row", field_name),
             })?;
@@ -59,22 +65,23 @@ impl ReferenceResolver {
     }
 
     /// Resolve a cross-schema reference by picking a random value from cached data
-    pub fn resolve_cross_schema(
-        &self,
-        schema_name: &str,
-        field_name: &str,
-    ) -> Result<DataValue> {
+    pub fn resolve_cross_schema(&self, schema_name: &str, field_name: &str) -> Result<DataValue> {
         let key = format!("{}.{}", schema_name, field_name);
         let cache = self.dataset_cache.lock().unwrap();
 
-        let values = cache.get(&key)
-            .ok_or_else(|| CoreError::Generation {
-                message: format!("No cached data for {}.{} - generate referenced schema first", schema_name, field_name),
-            })?;
+        let values = cache.get(&key).ok_or_else(|| CoreError::Generation {
+            message: format!(
+                "No cached data for {}.{} - generate referenced schema first",
+                schema_name, field_name
+            ),
+        })?;
 
         if values.is_empty() {
             return Err(CoreError::Generation {
-                message: format!("Referenced field {}.{} has no values", schema_name, field_name),
+                message: format!(
+                    "Referenced field {}.{} has no values",
+                    schema_name, field_name
+                ),
             });
         }
 
@@ -100,19 +107,25 @@ impl ReferenceResolver {
                     Ok(value.clone())
                 }
             }
-            ValueTransform::AddPrefix(prefix) => {
-                Ok(DataValue::String(format!("{}{}", prefix, value.to_string_value())))
-            }
-            ValueTransform::AddSuffix(suffix) => {
-                Ok(DataValue::String(format!("{}{}", value.to_string_value(), suffix)))
-            }
+            ValueTransform::AddPrefix(prefix) => Ok(DataValue::String(format!(
+                "{}{}",
+                prefix,
+                value.to_string_value()
+            ))),
+            ValueTransform::AddSuffix(suffix) => Ok(DataValue::String(format!(
+                "{}{}",
+                value.to_string_value(),
+                suffix
+            ))),
             ValueTransform::Math(op) => {
                 let num = match value {
                     DataValue::Integer(i) => *i as f64,
                     DataValue::Float(f) => *f,
-                    _ => return Err(CoreError::Generation {
-                        message: "Math transform requires numeric value".to_string(),
-                    }),
+                    _ => {
+                        return Err(CoreError::Generation {
+                            message: "Math transform requires numeric value".to_string(),
+                        })
+                    }
                 };
 
                 let result = match op {
@@ -155,11 +168,9 @@ mod tests {
         let mut row = HashMap::new();
         row.insert("name".to_string(), DataValue::String("John".to_string()));
 
-        let result = resolver.resolve_same_row(
-            "name",
-            Some(&ValueTransform::ToUppercase),
-            &row,
-        ).unwrap();
+        let result = resolver
+            .resolve_same_row("name", Some(&ValueTransform::ToUppercase), &row)
+            .unwrap();
         assert_eq!(result, DataValue::String("JOHN".to_string()));
     }
 
@@ -169,12 +180,16 @@ mod tests {
         resolver.register_field_values(
             "users",
             "id",
-            vec![DataValue::Integer(1), DataValue::Integer(2), DataValue::Integer(3)],
+            vec![
+                DataValue::Integer(1),
+                DataValue::Integer(2),
+                DataValue::Integer(3),
+            ],
         );
 
         let result = resolver.resolve_cross_schema("users", "id").unwrap();
         match result {
-            DataValue::Integer(v) => assert!(v >= 1 && v <= 3),
+            DataValue::Integer(v) => assert!((1..=3).contains(&v)),
             _ => panic!("Expected Integer"),
         }
     }
@@ -185,11 +200,13 @@ mod tests {
         let mut row = HashMap::new();
         row.insert("price".to_string(), DataValue::Float(100.0));
 
-        let result = resolver.resolve_same_row(
-            "price",
-            Some(&ValueTransform::Math(MathOperation::Multiply(1.1))),
-            &row,
-        ).unwrap();
+        let result = resolver
+            .resolve_same_row(
+                "price",
+                Some(&ValueTransform::Math(MathOperation::Multiply(1.1))),
+                &row,
+            )
+            .unwrap();
 
         match result {
             DataValue::Float(v) => assert!((v - 110.0).abs() < 1e-10),

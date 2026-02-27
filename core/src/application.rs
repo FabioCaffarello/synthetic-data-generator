@@ -1,9 +1,9 @@
 //! Application layer - Use cases and application services
-//! 
+//!
 //! Contains the application services that orchestrate domain operations
 //! and coordinate with infrastructure adapters through ports.
 
-use crate::{Result, domain::*, ports::*};
+use crate::{domain::*, ports::*, Result};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -47,13 +47,13 @@ impl SchemaService {
     /// # Returns
     ///
     /// A new `SchemaService` instance
-    pub fn new(
-        repository: Arc<dyn RepositoryPort>,
-        validator: Arc<dyn DataValidatorPort>,
-    ) -> Self {
-        Self { repository, validator }
+    pub fn new(repository: Arc<dyn RepositoryPort>, validator: Arc<dyn DataValidatorPort>) -> Self {
+        Self {
+            repository,
+            validator,
+        }
     }
-    
+
     /// Create a new schema with validation
     ///
     /// Validates the schema using domain validation rules and port-based validation,
@@ -89,22 +89,22 @@ impl SchemaService {
     pub async fn create_schema(&self, mut schema: DataSchema) -> Result<Uuid> {
         // Validate schema using domain service
         SchemaValidationService::validate_schema(&schema)?;
-        
+
         // Additional validation through port
         let sample_row = DataRow::new();
         self.validator.validate_row(&sample_row, &schema).await?;
-        
+
         // Generate new ID if not provided
         if schema.id == Uuid::nil() {
             schema.id = Uuid::new_v4();
         }
-        
+
         // Save to repository
         self.repository.save_schema(&schema).await?;
-        
+
         Ok(schema.id)
     }
-    
+
     /// Update an existing schema
     ///
     /// Validates and updates an existing schema. The schema must already exist in the repository.
@@ -136,7 +136,7 @@ impl SchemaService {
     pub async fn update_schema(&self, schema: DataSchema) -> Result<()> {
         // Validate the updated schema
         SchemaValidationService::validate_schema(&schema)?;
-        
+
         // Check if schema exists
         let existing = self.repository.load_schema(schema.id).await?;
         if existing.is_none() {
@@ -144,13 +144,13 @@ impl SchemaService {
                 message: format!("Schema with id {} not found", schema.id),
             });
         }
-        
+
         // Save the updated schema
         self.repository.save_schema(&schema).await?;
-        
+
         Ok(())
     }
-    
+
     /// Get schema by ID
     ///
     /// # Arguments
@@ -167,7 +167,7 @@ impl SchemaService {
     pub async fn get_schema(&self, id: Uuid) -> Result<Option<DataSchema>> {
         self.repository.load_schema(id).await
     }
-    
+
     /// List all schemas
     ///
     /// # Returns
@@ -180,7 +180,7 @@ impl SchemaService {
     pub async fn list_schemas(&self) -> Result<Vec<DataSchema>> {
         self.repository.list_schemas().await
     }
-    
+
     /// Delete schema
     ///
     /// # Arguments
@@ -197,7 +197,7 @@ impl SchemaService {
     pub async fn delete_schema(&self, id: Uuid) -> Result<()> {
         self.repository.delete_schema(id).await
     }
-    
+
     /// Validate schema
     ///
     /// Performs comprehensive validation of a schema including:
@@ -227,12 +227,12 @@ impl SchemaService {
     /// ```
     pub async fn validate_schema(&self, schema: &DataSchema) -> Result<Vec<String>> {
         let mut errors = Vec::new();
-        
+
         // Domain validation
         if let Err(e) = SchemaValidationService::validate_schema(schema) {
             errors.push(e.to_string());
         }
-        
+
         // Additional port-based validation
         let sample_row = DataRow::new();
         match self.validator.validate_row(&sample_row, schema).await {
@@ -244,7 +244,7 @@ impl SchemaService {
             }
             _ => {} // No errors, validation passed
         }
-        
+
         Ok(errors)
     }
 }
@@ -283,7 +283,7 @@ impl GenerationService {
             config,
         }
     }
-    
+
     /// Create a new generation service with configuration validation
     ///
     /// This method validates the configuration before creating the service,
@@ -314,7 +314,7 @@ impl GenerationService {
         config.validate()?;
         Ok(Self::new(generator, repository, validator, metrics, config))
     }
-    
+
     /// Generate a new dataset
     ///
     /// Generates synthetic data based on a schema, with optional validation during generation.
@@ -347,62 +347,79 @@ impl GenerationService {
         name: Option<String>,
     ) -> Result<Uuid> {
         let start_time = std::time::Instant::now();
-        
+
         // Load schema
-        let schema = self.repository.load_schema(schema_id).await?
+        let schema = self
+            .repository
+            .load_schema(schema_id)
+            .await?
             .ok_or_else(|| crate::CoreError::Schema {
                 message: format!("Schema with id {} not found", schema_id),
             })?;
-        
+
         // Create generation plan
         let plan = DataGenerationService::create_generation_plan(&schema, row_count)?;
-        
+
         // Create new dataset
-        let mut dataset = DataSet::new(name.unwrap_or_else(|| "Generated Dataset".to_string()), schema);
-        
+        let mut dataset = DataSet::new(
+            name.unwrap_or_else(|| "Generated Dataset".to_string()),
+            schema,
+        );
+
         // Generate data in batches
         for batch_start in (0..row_count).step_by(plan.batch_size) {
             let batch_size = std::cmp::min(plan.batch_size, row_count - batch_start);
-            
+
             // Generate batch of rows
-            let rows = self.generator.generate_rows(&dataset.schema, batch_size).await?;
-            
+            let rows = self
+                .generator
+                .generate_rows(&dataset.schema, batch_size)
+                .await?;
+
             // Validate if enabled
             if self.config.enable_validation {
                 for row in &rows {
-                    let validation_errors = self.validator.validate_row(row, &dataset.schema).await?;
+                    let validation_errors =
+                        self.validator.validate_row(row, &dataset.schema).await?;
                     if !validation_errors.is_empty() {
                         return Err(crate::CoreError::Validation {
-                            message: format!("Validation errors in generated data: {:?}", validation_errors),
+                            message: format!(
+                                "Validation errors in generated data: {:?}",
+                                validation_errors
+                            ),
                         });
                     }
                 }
             }
-            
+
             // Add rows to dataset
             for row in rows {
                 dataset.add_row(row)?;
             }
-            
+
             // Save batch to repository (only if not the last batch)
             if batch_start + batch_size < row_count {
                 let end = std::cmp::min(batch_start + batch_size, dataset.rows.len());
                 if batch_start < end {
-                    self.repository.save_rows(dataset.id, &dataset.rows[batch_start..end]).await?;
+                    self.repository
+                        .save_rows(dataset.id, &dataset.rows[batch_start..end])
+                        .await?;
                 }
             }
         }
-        
+
         // Save final dataset
         self.repository.save_dataset(&dataset).await?;
-        
+
         // Record metrics
         let duration = start_time.elapsed();
-        self.metrics.record_generation_time(duration.as_millis() as u64, row_count).await;
-        
+        self.metrics
+            .record_generation_time(duration.as_millis() as u64, row_count)
+            .await;
+
         Ok(dataset.id)
     }
-    
+
     /// Generate and validate dataset with quality checks
     pub async fn generate_validated_dataset(
         &self,
@@ -412,35 +429,37 @@ impl GenerationService {
     ) -> Result<(Uuid, QualityReport)> {
         // Generate the dataset
         let dataset_id = self.generate_dataset(schema_id, row_count, name).await?;
-        
+
         // Load the generated dataset
-        let dataset = self.repository.load_dataset(dataset_id).await?
+        let dataset = self
+            .repository
+            .load_dataset(dataset_id)
+            .await?
             .ok_or_else(|| crate::CoreError::Validation {
                 message: "Failed to load generated dataset".to_string(),
             })?;
-        
+
         // Analyze quality
         let quality_report = QualityAnalysisService::analyze_dataset(&dataset)?;
-        
+
         // Check if quality meets thresholds
         if quality_report.overall_score < self.config.quality_thresholds.min_quality_score {
             return Err(crate::CoreError::Validation {
                 message: format!(
                     "Generated dataset quality score {} is below minimum threshold {}",
-                    quality_report.overall_score,
-                    self.config.quality_thresholds.min_quality_score
+                    quality_report.overall_score, self.config.quality_thresholds.min_quality_score
                 ),
             });
         }
-        
+
         Ok((dataset_id, quality_report))
     }
-    
+
     /// Get generation configuration
     pub fn get_config(&self) -> &GenerationConfig {
         &self.config
     }
-    
+
     /// Update generation configuration
     ///
     /// # Arguments
@@ -454,7 +473,7 @@ impl GenerationService {
     pub fn update_config(&mut self, config: GenerationConfig) {
         self.config = config;
     }
-    
+
     /// Update generation configuration with validation
     ///
     /// # Arguments
@@ -488,7 +507,7 @@ impl ExportService {
             metrics,
         }
     }
-    
+
     /// Export dataset to file
     pub async fn export_dataset(
         &self,
@@ -497,20 +516,29 @@ impl ExportService {
         output_path: &str,
     ) -> Result<ExportResult> {
         let start_time = std::time::Instant::now();
-        
+
         // Load dataset
-        let dataset = self.repository.load_dataset(dataset_id).await?
+        let dataset = self
+            .repository
+            .load_dataset(dataset_id)
+            .await?
             .ok_or_else(|| crate::CoreError::Validation {
                 message: format!("Dataset with id {} not found", dataset_id),
             })?;
-        
+
         // Use new unified export interface
         let result = self.exporter.export_dataset(&dataset, output_path).await?;
-        
+
         // Record metrics
         let duration = start_time.elapsed();
-        self.metrics.record_export_operation(format, result.file_size_bytes as usize, duration.as_millis() as u64).await;
-        
+        self.metrics
+            .record_export_operation(
+                format,
+                result.file_size_bytes as usize,
+                duration.as_millis() as u64,
+            )
+            .await;
+
         // Return result compatible with old interface
         Ok(ExportResult {
             dataset_id,
@@ -521,22 +549,27 @@ impl ExportService {
             rows_exported: result.row_count,
         })
     }
-    
+
     /// Export JSON Schema for a dataset
     pub async fn export_schema(&self, dataset_id: Uuid, output_path: &str) -> Result<()> {
         // Load dataset to get schema
-        let dataset = self.repository.load_dataset(dataset_id).await?
+        let dataset = self
+            .repository
+            .load_dataset(dataset_id)
+            .await?
             .ok_or_else(|| crate::CoreError::Validation {
                 message: format!("Dataset with id {} not found", dataset_id),
             })?;
-        
+
         // Export dataset (which includes schema generation)
-        let result = self.exporter.export_with_schema(&dataset, "", Some(output_path)).await?;
-        
+        self.exporter
+            .export_with_schema(&dataset, "", Some(output_path))
+            .await?;
+
         // Schema is already written by exporter
         Ok(())
     }
-    
+
     /// Get supported export formats
     pub fn supported_formats(&self) -> Vec<String> {
         vec!["json".to_string(), "csv".to_string()] // TODO: Add more formats as they're implemented
@@ -556,49 +589,60 @@ impl QualityService {
             metrics,
         }
     }
-    
+
     /// Analyze dataset quality
     pub async fn analyze_dataset(&self, dataset_id: Uuid) -> Result<QualityReport> {
         // Load dataset
-        let dataset = self.repository.load_dataset(dataset_id).await?
+        let dataset = self
+            .repository
+            .load_dataset(dataset_id)
+            .await?
             .ok_or_else(|| crate::CoreError::Validation {
                 message: format!("Dataset with id {} not found", dataset_id),
             })?;
-        
+
         // Perform analysis using domain service
         let report = QualityAnalysisService::analyze_dataset(&dataset)?;
-        
+
         // Record metrics
-        self.metrics.record_validation_result(
-            report.overall_score > 0.8,
-            report.constraint_violations.len(),
-        ).await;
-        
+        self.metrics
+            .record_validation_result(
+                report.overall_score > 0.8,
+                report.constraint_violations.len(),
+            )
+            .await;
+
         Ok(report)
     }
-    
+
     /// Validate dataset against schema
     pub async fn validate_dataset(&self, dataset_id: Uuid) -> Result<Vec<String>> {
         // Load dataset
-        let dataset = self.repository.load_dataset(dataset_id).await?
+        let dataset = self
+            .repository
+            .load_dataset(dataset_id)
+            .await?
             .ok_or_else(|| crate::CoreError::Validation {
                 message: format!("Dataset with id {} not found", dataset_id),
             })?;
-        
+
         // Use validator port for detailed validation
-        self.validator.validate_dataset(&dataset).await
+        self.validator
+            .validate_dataset(&dataset)
+            .await
             .map(|report| {
-                report.constraint_violations
+                report
+                    .constraint_violations
                     .into_iter()
                     .map(|v| v.message)
                     .collect()
             })
     }
-    
+
     /// Get quality summary for dataset
     pub async fn get_quality_summary(&self, dataset_id: Uuid) -> Result<QualitySummary> {
         let report = self.analyze_dataset(dataset_id).await?;
-        
+
         Ok(QualitySummary {
             dataset_id,
             overall_score: report.overall_score,
@@ -611,7 +655,7 @@ impl QualityService {
 }
 
 /// Export operation result (application layer)
-/// 
+///
 /// Note: This is different from ports::ExportResult which is the result from exporters.
 /// This struct includes additional application-level metadata.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]

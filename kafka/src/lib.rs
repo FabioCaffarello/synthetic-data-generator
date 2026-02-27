@@ -9,9 +9,9 @@
 //! - `partitioner.rs` - Partitioning strategies (round-robin, key-based, hash)
 //! - `config.rs` - Kafka-specific configuration helpers
 
-pub mod producer;
-pub mod partitioner;
 pub mod config;
+pub mod partitioner;
+pub mod producer;
 
-pub use producer::KafkaSink;
 pub use partitioner::PartitionStrategy;
+pub use producer::KafkaSink;

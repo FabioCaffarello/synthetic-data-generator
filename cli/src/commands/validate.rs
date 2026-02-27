@@ -1,9 +1,9 @@
 //! Validate command - Validate YAML configuration
 
-use synthetic_data_core::{config::GenerationConfig, Result};
-use synthetic_data_infrastructure::config::yaml::{parse_from_file, validate_config};
-use std::path::PathBuf;
 use clap::Parser;
+use std::path::PathBuf;
+use synthetic_data_core::Result;
+use synthetic_data_infrastructure::config::yaml::{parse_from_file, validate_config};
 
 /// Validate YAML configuration file
 #[derive(Parser, Debug)]
@@ -11,7 +11,7 @@ pub struct ValidateCommand {
     /// Path to YAML configuration file
     #[arg(short, long)]
     pub config: PathBuf,
-    
+
     /// Show detailed validation information
     #[arg(short, long)]
     pub verbose: bool,
@@ -21,10 +21,10 @@ impl ValidateCommand {
     /// Execute the validate command
     pub fn execute(&self) -> Result<()> {
         println!("📋 Validating configuration: {}", self.config.display());
-        
+
         // Parse YAML configuration
         let config = parse_from_file(&self.config)?;
-        
+
         if self.verbose {
             println!("\n📊 Configuration Summary:");
             println!("  - Version: {}", config.version);
@@ -39,13 +39,13 @@ impl ValidateCommand {
             println!("  - Row count: {}", config.generation.row_count);
             println!("  - Schemas: {}", config.schemas.len());
         }
-        
+
         // Validate configuration
         println!("\n✅ Validating configuration...");
         validate_config(&config)?;
-        
+
         println!("✅ Configuration is valid!");
-        
+
         if self.verbose {
             println!("\n📋 Schema Details:");
             for schema in &config.schemas {
@@ -59,7 +59,7 @@ impl ValidateCommand {
                 }
             }
         }
-        
+
         Ok(())
     }
 }

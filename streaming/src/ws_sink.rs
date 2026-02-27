@@ -3,17 +3,17 @@
 //! Delivers generated rows to connected WebSocket clients via fan-out.
 //! Uses bounded channels per connection for backpressure control.
 
-use synthetic_data_core::ports::*;
-use synthetic_data_core::domain::*;
-use synthetic_data_core::Result;
 use async_trait::async_trait;
 use dashmap::DashMap;
 use std::sync::Arc;
+use synthetic_data_core::domain::*;
+use synthetic_data_core::ports::*;
+use synthetic_data_core::Result;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use crate::session::SessionManager;
 use crate::rate_limiter::RateLimiter;
+use crate::session::SessionManager;
 
 /// Message sent to WebSocket consumers
 #[derive(Debug, Clone, serde::Serialize)]
@@ -99,11 +99,10 @@ impl WebSocketSink {
 impl StreamingSinkPort for WebSocketSink {
     async fn start_session(&self, config: StreamConfig) -> Result<StreamSession> {
         let schema_name = config.schema.name.clone();
-        let session_id = self.session_manager
+        let session_id = self
+            .session_manager
             .start_session(schema_name)
-            .map_err(|e| synthetic_data_core::CoreError::Streaming {
-                message: e,
-            })?;
+            .map_err(|e| synthetic_data_core::CoreError::Streaming { message: e })?;
 
         Ok(StreamSession {
             id: session_id,
@@ -128,7 +127,9 @@ impl StreamingSinkPort for WebSocketSink {
             &rows[..]
         };
 
-        let batch_index = self.batch_counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let batch_index = self
+            .batch_counter
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 
         // Serialize rows to JSON
         let ctx = GenerationContext::from_schema(schema);
@@ -152,16 +153,18 @@ impl StreamingSinkPort for WebSocketSink {
             schema_name: schema.name.clone(),
         };
 
-        let serialized = serde_json::to_string(&message)
-            .map_err(|e| synthetic_data_core::CoreError::Streaming {
+        let serialized = serde_json::to_string(&message).map_err(|e| {
+            synthetic_data_core::CoreError::Streaming {
                 message: format!("Failed to serialize batch: {}", e),
-            })?;
+            }
+        })?;
 
         let (sent_to, failed) = self.fan_out(&serialized).await;
         let rows_sent = if sent_to > 0 { rows_to_send.len() } else { 0 };
         let rows_dropped = rows.len() - rows_to_send.len();
 
-        self.session_manager.record_send(session_id, rows_sent, rows_dropped);
+        self.session_manager
+            .record_send(session_id, rows_sent, rows_dropped);
 
         Ok(StreamSendResult {
             rows_sent,
@@ -173,7 +176,9 @@ impl StreamingSinkPort for WebSocketSink {
     async fn end_session(&self, session_id: Uuid) -> Result<StreamSessionSummary> {
         self.session_manager.drain_session(session_id);
 
-        let info = self.session_manager.close_session(session_id)
+        let info = self
+            .session_manager
+            .close_session(session_id)
             .ok_or_else(|| synthetic_data_core::CoreError::Streaming {
                 message: format!("Session {} not found", session_id),
             })?;
@@ -197,11 +202,9 @@ fn data_value_to_json(value: &DataValue) -> serde_json::Value {
     match value {
         DataValue::String(s) => serde_json::Value::String(s.clone()),
         DataValue::Integer(i) => serde_json::Value::Number(serde_json::Number::from(*i)),
-        DataValue::Float(f) => {
-            serde_json::Number::from_f64(*f)
-                .map(serde_json::Value::Number)
-                .unwrap_or(serde_json::Value::Null)
-        }
+        DataValue::Float(f) => serde_json::Number::from_f64(*f)
+            .map(serde_json::Value::Number)
+            .unwrap_or(serde_json::Value::Null),
         DataValue::Boolean(b) => serde_json::Value::Bool(*b),
         DataValue::Null => serde_json::Value::Null,
         DataValue::DateTime(dt) => serde_json::Value::String(dt.to_rfc3339()),

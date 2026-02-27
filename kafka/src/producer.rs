@@ -3,14 +3,14 @@
 //! Publishes generated data rows to Kafka topics using rdkafka's FutureProducer.
 //! Supports configurable partitioning, compression, and delivery guarantees.
 
-use synthetic_data_core::{ports::*, domain::*, Result, CoreError};
 use async_trait::async_trait;
 use dashmap::DashMap;
 use rdkafka::producer::{FutureProducer, FutureRecord, Producer};
 use rdkafka::ClientConfig;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
+use synthetic_data_core::{domain::*, ports::*, CoreError, Result};
 use uuid::Uuid;
 
 use crate::partitioner::PartitionStrategy;
@@ -18,6 +18,7 @@ use crate::partitioner::PartitionStrategy;
 /// Session state tracked by KafkaSink
 struct KafkaSession {
     topic: String,
+    #[allow(dead_code)]
     schema: DataSchema,
     partition_strategy: PartitionStrategy,
     started_at: chrono::DateTime<chrono::Utc>,
@@ -42,10 +43,9 @@ impl KafkaSink {
         default_topic: String,
         partition_strategy: PartitionStrategy,
     ) -> Result<Self> {
-        let producer: FutureProducer = config.create()
-            .map_err(|e| CoreError::Export {
-                message: format!("Failed to create Kafka producer: {}", e),
-            })?;
+        let producer: FutureProducer = config.create().map_err(|e| CoreError::Export {
+            message: format!("Failed to create Kafka producer: {}", e),
+        })?;
 
         Ok(Self {
             producer,
@@ -58,10 +58,8 @@ impl KafkaSink {
 
     /// Create from bootstrap servers with defaults
     pub fn from_bootstrap(bootstrap_servers: &str, topic: &str) -> Result<Self> {
-        let config = crate::config::build_producer_config(
-            bootstrap_servers,
-            None, None, None, None, None,
-        );
+        let config =
+            crate::config::build_producer_config(bootstrap_servers, None, None, None, None, None);
 
         Self::new(config, topic.to_string(), PartitionStrategy::default())
     }
@@ -75,14 +73,12 @@ impl KafkaSink {
     /// Serialize a DataRow to JSON bytes for Kafka
     fn serialize_row(row: &DataRow, ctx: &GenerationContext) -> Result<Vec<u8>> {
         let field_names = &ctx.field_names;
-        let fields: std::collections::HashMap<&String, &DataValue> = row.fields.to_vec(Some(field_names))
-            .into_iter()
-            .collect();
+        let fields: std::collections::HashMap<&String, &DataValue> =
+            row.fields.to_vec(Some(field_names)).into_iter().collect();
 
-        serde_json::to_vec(&fields)
-            .map_err(|e| CoreError::Export {
-                message: format!("Failed to serialize row to JSON: {}", e),
-            })
+        serde_json::to_vec(&fields).map_err(|e| CoreError::Export {
+            message: format!("Failed to serialize row to JSON: {}", e),
+        })
     }
 }
 
@@ -117,7 +113,9 @@ impl StreamingSinkPort for KafkaSink {
         rows: Vec<DataRow>,
         schema: &DataSchema,
     ) -> Result<StreamSendResult> {
-        let session = self.sessions.get(&session_id)
+        let session = self
+            .sessions
+            .get(&session_id)
             .ok_or_else(|| CoreError::Export {
                 message: format!("Session {} not found", session_id),
             })?;
@@ -139,8 +137,7 @@ impl StreamingSinkPort for KafkaSink {
             let counter = session.send_counter.fetch_add(1, Ordering::Relaxed);
             let key = session.partition_strategy.compute_key(row, &ctx, counter);
 
-            let mut record = FutureRecord::to(&session.topic)
-                .payload(&payload);
+            let mut record = FutureRecord::to(&session.topic).payload(&payload);
 
             // rdkafka's FutureRecord needs a reference to the key
             let key_string;
@@ -161,7 +158,9 @@ impl StreamingSinkPort for KafkaSink {
         }
 
         session.rows_sent.fetch_add(sent as u64, Ordering::Relaxed);
-        session.rows_dropped.fetch_add(dropped as u64, Ordering::Relaxed);
+        session
+            .rows_dropped
+            .fetch_add(dropped as u64, Ordering::Relaxed);
 
         let latency_ms = start.elapsed().as_millis() as u64;
 
@@ -173,13 +172,16 @@ impl StreamingSinkPort for KafkaSink {
     }
 
     async fn end_session(&self, session_id: Uuid) -> Result<StreamSessionSummary> {
-        let (_, session) = self.sessions.remove(&session_id)
+        let (_, session) = self
+            .sessions
+            .remove(&session_id)
             .ok_or_else(|| CoreError::Export {
                 message: format!("Session {} not found", session_id),
             })?;
 
         // Flush any pending messages
-        self.producer.flush(self.delivery_timeout)
+        self.producer
+            .flush(self.delivery_timeout)
             .map_err(|e| CoreError::Export {
                 message: format!("Failed to flush Kafka producer: {}", e),
             })?;

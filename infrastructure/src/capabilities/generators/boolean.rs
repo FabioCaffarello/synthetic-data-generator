@@ -2,11 +2,11 @@
 //!
 //! Generates boolean values with configurable probability.
 
-use synthetic_data_core::{domain::*, CoreError, Result};
 use rand::Rng;
-use rand_chacha::ChaCha8Rng;
 use rand::SeedableRng;
+use rand_chacha::ChaCha8Rng;
 use std::sync::Mutex;
+use synthetic_data_core::{domain::*, CoreError, Result};
 
 /// Boolean generator
 pub struct BooleanGenerator {
@@ -21,19 +21,19 @@ impl BooleanGenerator {
         } else {
             ChaCha8Rng::seed_from_u64(rand::random())
         };
-        
+
         Self {
             rng: Mutex::new(rng),
         }
     }
-    
+
     /// Generate a single boolean value
     pub fn generate(&self, field: &FieldDefinition) -> Result<bool> {
         match &field.field_type {
             FieldType::Boolean { true_probability } => {
                 let mut rng = self.rng.lock().unwrap();
                 let prob = true_probability.unwrap_or(0.5);
-                
+
                 if !(0.0..=1.0).contains(&prob) {
                     return Err(CoreError::Generation {
                         message: format!(
@@ -42,7 +42,7 @@ impl BooleanGenerator {
                         ),
                     });
                 }
-                
+
                 Ok(rng.random_bool(prob))
             }
             _ => Err(CoreError::Generation {
@@ -72,7 +72,7 @@ impl BooleanGenerator {
                 for _ in 0..count {
                     values.push(rng.random_bool(prob));
                 }
-                
+
                 Ok(values)
             }
             _ => Err(CoreError::Generation {
@@ -85,7 +85,7 @@ impl BooleanGenerator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     #[test]
     fn test_generate_boolean() {
         let gen = BooleanGenerator::new(Some(42));
@@ -99,11 +99,11 @@ mod tests {
             default: None,
             description: None,
         };
-        
+
         let value = gen.generate(&field).unwrap();
-        assert!(value == true || value == false);
+        let _ = value; // boolean value is always valid
     }
-    
+
     #[test]
     fn test_generate_batch() {
         let gen = BooleanGenerator::new(Some(42));
@@ -117,7 +117,7 @@ mod tests {
             default: None,
             description: None,
         };
-        
+
         let values = gen.generate_batch_sync(&field, 100).unwrap();
         assert_eq!(values.len(), 100);
     }

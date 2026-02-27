@@ -4,45 +4,45 @@
 //! They encapsulate business rules and provide type safety.
 
 use crate::{CoreError, Result};
+use chrono::{DateTime, Utc};
+use regex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
-use chrono::{DateTime, Utc};
-use regex;
 
 /// Core data value type that can hold any supported data type
-/// 
+///
 /// **ULTRA-OPTIMIZED**: Variants ordered by frequency for better branch prediction
 /// String (most common) first, then primitives (fast copy), then complex types
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub enum DataValue {
     /// String values (MOST COMMON - placed first for better cache locality)
     String(String),
-    
+
     /// Integer values (64-bit signed) - Copy type, very fast
     Integer(i64),
-    
+
     /// Floating-point values (64-bit) - Copy type, very fast
     Float(f64),
-    
+
     /// Boolean values - Copy type, very fast
     Boolean(bool),
-    
+
     /// Null/empty values - Zero-sized, very fast
     Null,
-    
+
     /// Date and time values
     DateTime(DateTime<Utc>),
-    
+
     /// UUID values
     Uuid(uuid::Uuid),
-    
+
     /// JSON object values (rare, placed last)
     Json(serde_json::Value),
-    
+
     /// Array of values (rare, placed last)
     Array(Vec<DataValue>),
-    
+
     /// Object/map of values (rare, placed last)
     Object(HashMap<String, DataValue>),
 }
@@ -57,15 +57,15 @@ impl Clone for DataValue {
             // String is the most common case - Rust's String::clone() is already highly optimized
             // It uses memcpy for the string data, which is very fast for small strings
             DataValue::String(s) => DataValue::String(s.clone()),
-            
+
             // Copy types - extremely fast (just memcpy of 8 bytes)
             DataValue::Integer(i) => DataValue::Integer(*i),
             DataValue::Float(f) => DataValue::Float(*f),
             DataValue::Boolean(b) => DataValue::Boolean(*b),
-            
+
             // Zero-sized - no cost
             DataValue::Null => DataValue::Null,
-            
+
             // Other types - use derive behavior (already optimized)
             DataValue::DateTime(dt) => DataValue::DateTime(*dt),
             DataValue::Uuid(u) => DataValue::Uuid(*u),
@@ -120,7 +120,7 @@ pub enum FieldType {
         /// Pattern/format (regex, template, etc.)
         pattern: Option<StringPattern>,
     },
-    
+
     /// Integer generation with range
     Integer {
         /// Minimum value (inclusive)
@@ -128,7 +128,7 @@ pub enum FieldType {
         /// Maximum value (inclusive)  
         max: Option<i64>,
     },
-    
+
     /// Floating-point generation
     Float {
         /// Minimum value (inclusive)
@@ -138,13 +138,13 @@ pub enum FieldType {
         /// Decimal precision
         precision: Option<u32>,
     },
-    
+
     /// Boolean generation with probability
     Boolean {
         /// Probability of true (0.0 to 1.0)
         true_probability: Option<f64>,
     },
-    
+
     /// DateTime generation with range
     DateTime {
         /// Start date/time
@@ -154,19 +154,19 @@ pub enum FieldType {
         /// Format string
         format: Option<String>,
     },
-    
+
     /// UUID generation (v4 by default)
     Uuid {
         /// UUID version (4 = random, 1 = time-based)
         version: UuidVersion,
     },
-    
+
     /// JSON object generation
     Json {
         /// Schema for the JSON structure
         schema: Option<JsonSchema>,
     },
-    
+
     /// Array generation
     Array {
         /// Element type
@@ -176,13 +176,13 @@ pub enum FieldType {
         /// Maximum array length
         max_length: Option<usize>,
     },
-    
+
     /// Object/map generation
     Object {
         /// Field definitions for the object
         fields: Vec<ObjectField>,
     },
-    
+
     /// Reference to another field's value
     Reference {
         /// Target field name
@@ -197,45 +197,40 @@ pub enum FieldType {
 pub enum StringPattern {
     /// Regular expression pattern
     Regex(String),
-    
+
     /// Template with placeholders
     Template(String),
-    
+
     /// Choose from predefined values
     Enum(Vec<String>),
-    
+
     /// Generate names (first, last, full)
     Name(NameType),
-    
+
     /// Generate addresses
     Address(AddressType),
-    
+
     /// Generate email addresses
     Email,
-    
+
     /// Generate phone numbers
     Phone(PhoneFormat),
-    
+
     /// Generate usernames (realistic username patterns)
     Username,
-    
+
     /// Custom generator name
     Custom(String),
 }
 
 /// UUID version options
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub enum UuidVersion {
     /// Random UUID (v4) - default variant
+    #[default]
     Random,
-    /// Time-based UUID (v1)  
+    /// Time-based UUID (v1)
     TimeBased,
-}
-
-impl Default for UuidVersion {
-    fn default() -> Self {
-        UuidVersion::Random
-    }
 }
 
 /// JSON schema for complex JSON generation
@@ -312,22 +307,25 @@ pub enum MathOperation {
 pub enum FieldConstraint {
     /// Value must be unique within the dataset
     Unique,
-    
+
     /// Value must not be null/empty
     NotNull,
-    
+
     /// String length constraints
-    Length { min: Option<usize>, max: Option<usize> },
-    
+    Length {
+        min: Option<usize>,
+        max: Option<usize>,
+    },
+
     /// Numeric range constraints
     Range { min: Option<f64>, max: Option<f64> },
-    
+
     /// Value must match regex pattern
     Pattern(String),
-    
+
     /// Value must be in enumerated list
     Enum(Vec<DataValue>),
-    
+
     /// Custom validation function name
     Custom(String),
 }
@@ -341,10 +339,10 @@ pub enum SchemaConstraint {
         reference_schema: String,
         reference_field: String,
     },
-    
+
     /// Composite uniqueness constraint
     Unique { fields: Vec<String> },
-    
+
     /// Conditional constraint
     Conditional {
         condition: String,
@@ -357,16 +355,16 @@ pub enum SchemaConstraint {
 pub enum DefaultStrategy {
     /// Static value
     Static(DataValue),
-    
+
     /// Generate using field type rules
     Generate,
-    
+
     /// Use current timestamp
     CurrentTimestamp,
-    
+
     /// Use incremental counter
     Counter { start: i64, step: i64 },
-    
+
     /// Use value from another field
     FieldReference(String),
 }
@@ -376,13 +374,13 @@ pub enum DefaultStrategy {
 pub struct DataSetMetadata {
     /// Total number of rows
     pub row_count: usize,
-    
+
     /// Generation statistics
     pub generation_stats: GenerationStats,
-    
+
     /// Data quality metrics
     pub quality_metrics: QualityMetrics,
-    
+
     /// Custom metadata
     pub custom: HashMap<String, String>,
 }
@@ -392,13 +390,13 @@ pub struct DataSetMetadata {
 pub struct GenerationStats {
     /// Total generation time in milliseconds
     pub generation_time_ms: u64,
-    
+
     /// Rows per second throughput
     pub rows_per_second: f64,
-    
+
     /// Memory usage in bytes
     pub memory_usage_bytes: u64,
-    
+
     /// Number of generator threads used
     pub thread_count: u32,
 }
@@ -408,13 +406,13 @@ pub struct GenerationStats {
 pub struct QualityMetrics {
     /// Percentage of null values
     pub null_percentage: f64,
-    
+
     /// Number of unique values
     pub unique_count: HashMap<String, usize>,
-    
+
     /// Number of constraint violations
     pub constraint_violations: u32,
-    
+
     /// Data distribution metrics
     pub distributions: HashMap<String, DistributionStats>,
 }
@@ -424,16 +422,16 @@ pub struct QualityMetrics {
 pub struct DistributionStats {
     /// Mean value (for numeric fields)
     pub mean: Option<f64>,
-    
+
     /// Standard deviation
     pub std_dev: Option<f64>,
-    
+
     /// Minimum value
     pub min: Option<DataValue>,
-    
+
     /// Maximum value
     pub max: Option<DataValue>,
-    
+
     /// Most common values
     pub mode: Vec<DataValue>,
 }
@@ -454,12 +452,12 @@ impl DataValue {
             DataValue::Object(_) => "object",
         }
     }
-    
+
     /// Check if this value is null
     pub fn is_null(&self) -> bool {
         matches!(self, DataValue::Null)
     }
-    
+
     /// Convert to string representation
     pub fn to_string_value(&self) -> String {
         match self {
@@ -497,7 +495,7 @@ impl FieldType {
             _ => false,
         }
     }
-    
+
     /// Get the default value for this field type
     pub fn default_value(&self) -> DataValue {
         match self {
@@ -532,14 +530,20 @@ impl FieldConstraint {
                     if let Some(min_len) = min {
                         if len < *min_len {
                             return Err(CoreError::Validation {
-                                message: format!("String length {} is less than minimum {}", len, min_len),
+                                message: format!(
+                                    "String length {} is less than minimum {}",
+                                    len, min_len
+                                ),
                             });
                         }
                     }
                     if let Some(max_len) = max {
                         if len > *max_len {
                             return Err(CoreError::Validation {
-                                message: format!("String length {} exceeds maximum {}", len, max_len),
+                                message: format!(
+                                    "String length {} exceeds maximum {}",
+                                    len, max_len
+                                ),
                             });
                         }
                     }
@@ -551,7 +555,7 @@ impl FieldConstraint {
                     DataValue::Float(f) => Some(*f),
                     _ => None,
                 };
-                
+
                 if let Some(num) = num_value {
                     if let Some(min_val) = min {
                         if num < *min_val {
@@ -572,11 +576,10 @@ impl FieldConstraint {
             FieldConstraint::Pattern(pattern) => {
                 if let DataValue::String(s) = value {
                     // Use regex crate for pattern validation
-                    let re = regex::Regex::new(pattern)
-                        .map_err(|e| CoreError::Validation {
-                            message: format!("Invalid regex pattern '{}': {}", pattern, e),
-                        })?;
-                    
+                    let re = regex::Regex::new(pattern).map_err(|e| CoreError::Validation {
+                        message: format!("Invalid regex pattern '{}': {}", pattern, e),
+                    })?;
+
                     if !re.is_match(s) {
                         return Err(CoreError::Validation {
                             message: format!("Value '{}' does not match pattern '{}'", s, pattern),
@@ -584,7 +587,8 @@ impl FieldConstraint {
                     }
                 } else {
                     return Err(CoreError::Validation {
-                        message: "Pattern constraint can only be applied to string values".to_string(),
+                        message: "Pattern constraint can only be applied to string values"
+                            .to_string(),
                     });
                 }
             }
@@ -604,7 +608,7 @@ impl FieldConstraint {
                 // Custom validation would be handled by the infrastructure layer
             }
         }
-        
+
         Ok(())
     }
 }
@@ -625,7 +629,7 @@ impl Ord for DataValue {
         // First compare by type order
         let self_type_order = type_order(self);
         let other_type_order = type_order(other);
-        
+
         match self_type_order.cmp(&other_type_order) {
             std::cmp::Ordering::Equal => {
                 // Same type - compare values
@@ -668,15 +672,13 @@ impl Ord for DataValue {
                         let mut b_pairs: Vec<_> = b.iter().collect();
                         a_pairs.sort_by_key(|(k, _)| *k);
                         b_pairs.sort_by_key(|(k, _)| *k);
-                        
+
                         for ((a_key, a_val), (b_key, b_val)) in a_pairs.iter().zip(b_pairs.iter()) {
                             match a_key.cmp(b_key) {
-                                std::cmp::Ordering::Equal => {
-                                    match a_val.cmp(b_val) {
-                                        std::cmp::Ordering::Equal => continue,
-                                        other => return other,
-                                    }
-                                }
+                                std::cmp::Ordering::Equal => match a_val.cmp(b_val) {
+                                    std::cmp::Ordering::Equal => continue,
+                                    other => return other,
+                                },
                                 other => return other,
                             }
                         }
@@ -710,76 +712,94 @@ fn type_order(value: &DataValue) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     #[test]
     fn test_field_constraint_not_null() {
         let constraint = FieldConstraint::NotNull;
-        
+
         assert!(constraint.validate(&DataValue::Integer(42)).is_ok());
-        assert!(constraint.validate(&DataValue::String("test".to_string())).is_ok());
+        assert!(constraint
+            .validate(&DataValue::String("test".to_string()))
+            .is_ok());
         assert!(constraint.validate(&DataValue::Null).is_err());
     }
-    
+
     #[test]
     fn test_field_constraint_length() {
         let constraint = FieldConstraint::Length {
             min: Some(3),
             max: Some(10),
         };
-        
+
         // Valid lengths
-        assert!(constraint.validate(&DataValue::String("abc".to_string())).is_ok());
-        assert!(constraint.validate(&DataValue::String("abcdefghij".to_string())).is_ok());
-        
+        assert!(constraint
+            .validate(&DataValue::String("abc".to_string()))
+            .is_ok());
+        assert!(constraint
+            .validate(&DataValue::String("abcdefghij".to_string()))
+            .is_ok());
+
         // Too short
-        assert!(constraint.validate(&DataValue::String("ab".to_string())).is_err());
-        
+        assert!(constraint
+            .validate(&DataValue::String("ab".to_string()))
+            .is_err());
+
         // Too long
-        assert!(constraint.validate(&DataValue::String("abcdefghijk".to_string())).is_err());
-        
+        assert!(constraint
+            .validate(&DataValue::String("abcdefghijk".to_string()))
+            .is_err());
+
         // Non-string values should pass (length only applies to strings)
         assert!(constraint.validate(&DataValue::Integer(42)).is_ok());
     }
-    
+
     #[test]
     fn test_field_constraint_range() {
         let constraint = FieldConstraint::Range {
             min: Some(10.0),
             max: Some(100.0),
         };
-        
+
         // Valid integers
         assert!(constraint.validate(&DataValue::Integer(50)).is_ok());
         assert!(constraint.validate(&DataValue::Integer(10)).is_ok());
         assert!(constraint.validate(&DataValue::Integer(100)).is_ok());
-        
+
         // Valid floats
         assert!(constraint.validate(&DataValue::Float(50.5)).is_ok());
-        
+
         // Out of range
         assert!(constraint.validate(&DataValue::Integer(5)).is_err());
         assert!(constraint.validate(&DataValue::Integer(200)).is_err());
         assert!(constraint.validate(&DataValue::Float(5.5)).is_err());
-        
+
         // Non-numeric values should pass
-        assert!(constraint.validate(&DataValue::String("test".to_string())).is_ok());
+        assert!(constraint
+            .validate(&DataValue::String("test".to_string()))
+            .is_ok());
     }
-    
+
     #[test]
     fn test_field_constraint_pattern() {
         let constraint = FieldConstraint::Pattern(r"^\d{3}-\d{2}-\d{4}$".to_string());
-        
+
         // Valid pattern
-        assert!(constraint.validate(&DataValue::String("123-45-6789".to_string())).is_ok());
-        
+        assert!(constraint
+            .validate(&DataValue::String("123-45-6789".to_string()))
+            .is_ok());
+
         // Invalid pattern
-        assert!(constraint.validate(&DataValue::String("123456789".to_string())).is_err());
-        assert!(constraint.validate(&DataValue::String("abc-def-ghij".to_string())).is_err());
-        
+        assert!(constraint
+            .validate(&DataValue::String("123456789".to_string()))
+            .is_err());
+        assert!(constraint
+            .validate(&DataValue::String("abc-def-ghij".to_string()))
+            .is_err());
+
         // Non-string should error
         assert!(constraint.validate(&DataValue::Integer(42)).is_err());
     }
-    
+
     #[test]
     fn test_field_constraint_enum() {
         let constraint = FieldConstraint::Enum(vec![
@@ -787,13 +807,21 @@ mod tests {
             DataValue::String("green".to_string()),
             DataValue::String("blue".to_string()),
         ]);
-        
-        assert!(constraint.validate(&DataValue::String("red".to_string())).is_ok());
-        assert!(constraint.validate(&DataValue::String("green".to_string())).is_ok());
-        assert!(constraint.validate(&DataValue::String("blue".to_string())).is_ok());
-        assert!(constraint.validate(&DataValue::String("yellow".to_string())).is_err());
+
+        assert!(constraint
+            .validate(&DataValue::String("red".to_string()))
+            .is_ok());
+        assert!(constraint
+            .validate(&DataValue::String("green".to_string()))
+            .is_ok());
+        assert!(constraint
+            .validate(&DataValue::String("blue".to_string()))
+            .is_ok());
+        assert!(constraint
+            .validate(&DataValue::String("yellow".to_string()))
+            .is_err());
     }
-    
+
     #[test]
     fn test_field_type_is_compatible_with() {
         let string_type = FieldType::String {
@@ -801,47 +829,50 @@ mod tests {
             max_length: None,
             pattern: None,
         };
-        
+
         assert!(string_type.is_compatible_with(&DataValue::String("test".to_string())));
         assert!(!string_type.is_compatible_with(&DataValue::Integer(42)));
         assert!(string_type.is_compatible_with(&DataValue::Null)); // Null is compatible with all
-        
-        let int_type = FieldType::Integer { min: None, max: None };
+
+        let int_type = FieldType::Integer {
+            min: None,
+            max: None,
+        };
         assert!(int_type.is_compatible_with(&DataValue::Integer(42)));
         assert!(!int_type.is_compatible_with(&DataValue::String("test".to_string())));
     }
-    
+
     #[test]
     fn test_data_value_type_name() {
         assert_eq!(DataValue::String("test".to_string()).type_name(), "string");
         assert_eq!(DataValue::Integer(42).type_name(), "integer");
-        assert_eq!(DataValue::Float(3.14).type_name(), "float");
+        assert_eq!(DataValue::Float(2.72).type_name(), "float");
         assert_eq!(DataValue::Boolean(true).type_name(), "boolean");
         assert_eq!(DataValue::Null.type_name(), "null");
     }
-    
+
     #[test]
     fn test_data_value_is_null() {
         assert!(DataValue::Null.is_null());
         assert!(!DataValue::Integer(42).is_null());
         assert!(!DataValue::String("test".to_string()).is_null());
     }
-    
+
     #[test]
     fn test_data_value_ordering_same_type() {
         // Same type comparisons
         assert!(DataValue::Integer(1) < DataValue::Integer(2));
         assert!(DataValue::Integer(2) > DataValue::Integer(1));
         assert!(DataValue::Integer(1) == DataValue::Integer(1));
-        
+
         assert!(DataValue::String("a".to_string()) < DataValue::String("b".to_string()));
         assert!(DataValue::Boolean(false) < DataValue::Boolean(true));
-        
+
         let dt1 = chrono::Utc::now();
         let dt2 = dt1 + chrono::Duration::seconds(1);
         assert!(DataValue::DateTime(dt1) < DataValue::DateTime(dt2));
     }
-    
+
     #[test]
     fn test_data_value_ordering_different_types() {
         // Different types use type-based ordering
@@ -850,30 +881,37 @@ mod tests {
         assert!(DataValue::Integer(1) < DataValue::Float(1.0));
         assert!(DataValue::Float(1.0) < DataValue::String("test".to_string()));
     }
-    
+
     #[test]
     fn test_data_value_ordering_arrays() {
         let arr1 = vec![DataValue::Integer(1), DataValue::Integer(2)];
         let arr2 = vec![DataValue::Integer(1), DataValue::Integer(3)];
-        let arr3 = vec![DataValue::Integer(1), DataValue::Integer(2), DataValue::Integer(3)];
-        
+        let arr3 = vec![
+            DataValue::Integer(1),
+            DataValue::Integer(2),
+            DataValue::Integer(3),
+        ];
+
         assert!(DataValue::Array(arr1.clone()) < DataValue::Array(arr2));
         assert!(DataValue::Array(arr1) < DataValue::Array(arr3));
     }
-    
+
     #[test]
     fn test_data_value_btreemap_usage() {
         use std::collections::BTreeMap;
-        
+
         let mut map = BTreeMap::new();
         map.insert(DataValue::Integer(1), "one");
         map.insert(DataValue::Integer(2), "two");
         map.insert(DataValue::String("key".to_string()), "value");
-        
+
         assert_eq!(map.get(&DataValue::Integer(1)), Some(&"one"));
-        assert_eq!(map.get(&DataValue::String("key".to_string())), Some(&"value"));
+        assert_eq!(
+            map.get(&DataValue::String("key".to_string())),
+            Some(&"value")
+        );
     }
-    
+
     #[test]
     fn test_data_value_sorting() {
         let mut values = vec![
@@ -883,9 +921,9 @@ mod tests {
             DataValue::String("b".to_string()),
             DataValue::String("a".to_string()),
         ];
-        
+
         values.sort();
-        
+
         // Integers come before strings (type ordering)
         assert!(matches!(values[0], DataValue::Integer(1)));
         assert!(matches!(values[1], DataValue::Integer(2)));

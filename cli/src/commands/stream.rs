@@ -2,13 +2,15 @@
 
 use anyhow::Result;
 use clap::Args;
-use tracing::info;
-use std::sync::Arc;
 use futures::StreamExt;
+use std::sync::Arc;
+use tracing::info;
 
 use synthetic_data_core::ports::*;
-use synthetic_data_infrastructure::config::yaml::{parse_from_file, validate_config, convert_config_to_schema};
 use synthetic_data_infrastructure::capabilities::generators::DefaultDataGenerator;
+use synthetic_data_infrastructure::config::yaml::{
+    convert_config_to_schema, parse_from_file, validate_config,
+};
 
 /// Generate data and stream to an external sink
 #[derive(Args)]
@@ -51,7 +53,10 @@ impl StreamCommand {
     }
 
     async fn stream_to_kafka(&self) -> Result<()> {
-        info!("Connecting to Kafka at {} topic={}", self.bootstrap_servers, self.topic);
+        info!(
+            "Connecting to Kafka at {} topic={}",
+            self.bootstrap_servers, self.topic
+        );
 
         // Load and validate config
         let config = parse_from_file(&self.config)?;
@@ -61,7 +66,9 @@ impl StreamCommand {
         let seed = config.generation.seed;
 
         // Build schema from first schema config
-        let schema_config = config.schemas.first()
+        let schema_config = config
+            .schemas
+            .first()
             .ok_or_else(|| anyhow::anyhow!("No schemas defined in config"))?;
         let schema = convert_config_to_schema(schema_config)?;
 
@@ -69,10 +76,9 @@ impl StreamCommand {
         let generator = Arc::new(DefaultDataGenerator::with_seed(seed));
 
         // Create Kafka sink
-        let kafka_sink = synthetic_data_kafka::KafkaSink::from_bootstrap(
-            &self.bootstrap_servers,
-            &self.topic,
-        ).map_err(|e| anyhow::anyhow!("Failed to create Kafka sink: {}", e))?;
+        let kafka_sink =
+            synthetic_data_kafka::KafkaSink::from_bootstrap(&self.bootstrap_servers, &self.topic)
+                .map_err(|e| anyhow::anyhow!("Failed to create Kafka sink: {}", e))?;
 
         // Start session
         let stream_config = StreamConfig {
@@ -83,40 +89,49 @@ impl StreamCommand {
             backpressure: BackpressureStrategy::Block,
         };
 
-        let session = kafka_sink.start_session(stream_config).await
+        let session = kafka_sink
+            .start_session(stream_config)
+            .await
             .map_err(|e| anyhow::anyhow!("Failed to start Kafka session: {}", e))?;
         info!("Kafka session started: {}", session.id);
 
         // Generate and stream
-        let mut row_stream = generator.generate_rows_stream(
-            &schema,
-            row_count,
-            self.batch_size,
-        ).await.map_err(|e| anyhow::anyhow!("Failed to create row stream: {}", e))?;
+        let mut row_stream = generator
+            .generate_rows_stream(&schema, row_count, self.batch_size)
+            .await
+            .map_err(|e| anyhow::anyhow!("Failed to create row stream: {}", e))?;
 
         let mut total_sent = 0usize;
         let mut total_dropped = 0usize;
 
         while let Some(batch_result) = row_stream.next().await {
-            let batch = batch_result
-                .map_err(|e| anyhow::anyhow!("Failed to generate batch: {}", e))?;
+            let batch =
+                batch_result.map_err(|e| anyhow::anyhow!("Failed to generate batch: {}", e))?;
             let batch_len = batch.len();
 
-            let result = kafka_sink.send_batch(session.id, batch, &schema).await
+            let result = kafka_sink
+                .send_batch(session.id, batch, &schema)
+                .await
                 .map_err(|e| anyhow::anyhow!("Failed to send batch: {}", e))?;
             total_sent += result.rows_sent;
             total_dropped += result.rows_dropped;
 
-            info!("Sent batch: {} rows ({} dropped) in {}ms",
-                batch_len, result.rows_dropped, result.latency_ms);
+            info!(
+                "Sent batch: {} rows ({} dropped) in {}ms",
+                batch_len, result.rows_dropped, result.latency_ms
+            );
         }
 
         // End session
-        let summary = kafka_sink.end_session(session.id).await
+        let summary = kafka_sink
+            .end_session(session.id)
+            .await
             .map_err(|e| anyhow::anyhow!("Failed to end Kafka session: {}", e))?;
 
-        println!("Stream complete: {} rows sent, {} dropped, {}ms total",
-            total_sent, total_dropped, summary.duration_ms);
+        println!(
+            "Stream complete: {} rows sent, {} dropped, {}ms total",
+            total_sent, total_dropped, summary.duration_ms
+        );
 
         Ok(())
     }

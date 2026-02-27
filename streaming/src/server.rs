@@ -12,7 +12,7 @@ use axum::{
     routing::get,
     Router,
 };
-use futures::{StreamExt, SinkExt};
+use futures::{SinkExt, StreamExt};
 use std::sync::Arc;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -22,9 +22,9 @@ use tracing;
 use uuid::Uuid;
 
 use crate::api::{self, AppState};
+use crate::rate_limiter::RateLimiter;
 use crate::session::SessionManager;
 use crate::ws_sink::WebSocketSink;
-use crate::rate_limiter::RateLimiter;
 
 /// Server configuration
 pub struct ServerConfig {
@@ -59,14 +59,14 @@ pub struct ServerState {
 /// Create and start the streaming server
 pub async fn create_server(config: ServerConfig) -> Result<(), Box<dyn std::error::Error>> {
     let session_manager = Arc::new(SessionManager::new(config.max_sessions));
-    let rate_limiter = config.rate_limit.map(|r| Arc::new(RateLimiter::new(r, None)));
+    let rate_limiter = config
+        .rate_limit
+        .map(|r| Arc::new(RateLimiter::new(r, None)));
 
-    let ws_sink = Arc::new(WebSocketSink::new(
-        session_manager.clone(),
-        rate_limiter,
-    ));
+    let ws_sink = Arc::new(WebSocketSink::new(session_manager.clone(), rate_limiter));
 
-    let metrics = Arc::new(synthetic_data_infrastructure::capabilities::metrics::PrometheusMetrics::new());
+    let metrics =
+        Arc::new(synthetic_data_infrastructure::capabilities::metrics::PrometheusMetrics::new());
 
     let app_state = AppState {
         session_manager: session_manager.clone(),
@@ -125,11 +125,7 @@ async fn handle_ws_connection(socket: WebSocket, state: ServerState) {
     // Forward messages from channel to WebSocket
     let send_task = tokio::spawn(async move {
         while let Some(msg) = rx.recv().await {
-            if ws_sender
-                .send(Message::Text(msg.into()))
-                .await
-                .is_err()
-            {
+            if ws_sender.send(Message::Text(msg.into())).await.is_err() {
                 break;
             }
         }

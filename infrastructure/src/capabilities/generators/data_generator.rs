@@ -4,22 +4,18 @@
 //! different type-specific generators (string, integer, float, etc.)
 //! Now supports Array, Object, Json, Reference types and distribution-aware generation.
 
-use synthetic_data_core::{ports::*, domain::*, Result};
-use async_trait::async_trait;
-use std::sync::Arc;
-use std::pin::Pin;
-use std::collections::HashMap;
-use futures::Stream;
-use rayon::prelude::*;
 #[allow(unused_imports)]
 use super::{
-    string::StringGenerator,
-    integer::IntegerGenerator,
-    float::FloatGenerator,
-    boolean::BooleanGenerator,
-    datetime::DateTimeGenerator,
-    uuid::UuidGenerator,
+    boolean::BooleanGenerator, datetime::DateTimeGenerator, float::FloatGenerator,
+    integer::IntegerGenerator, string::StringGenerator, uuid::UuidGenerator,
 };
+use async_trait::async_trait;
+use futures::Stream;
+use rayon::prelude::*;
+use std::collections::HashMap;
+use std::pin::Pin;
+use std::sync::Arc;
+use synthetic_data_core::{domain::*, ports::*, Result};
 
 /// Default implementation of DataGeneratorPort
 ///
@@ -73,10 +69,17 @@ impl DefaultDataGenerator {
     }
 
     /// Generate a value for an Array field type
-    fn generate_array_value(&self, element_type: &FieldType, min_length: Option<usize>, max_length: Option<usize>) -> Result<DataValue> {
+    fn generate_array_value(
+        &self,
+        element_type: &FieldType,
+        min_length: Option<usize>,
+        max_length: Option<usize>,
+    ) -> Result<DataValue> {
         let min = min_length.unwrap_or(1);
         let max = max_length.unwrap_or(5);
-        let len = if min == max { min } else {
+        let len = if min == max {
+            min
+        } else {
             use rand::Rng;
             let mut rng = rand::rng();
             rng.random_range(min..=max)
@@ -133,7 +136,7 @@ impl DefaultDataGenerator {
     fn generate_json_value(&self, schema: &Option<JsonSchema>) -> Result<DataValue> {
         if let Some(json_schema) = schema {
             // Generate JSON based on the provided schema
-            let json = self.generate_json_from_schema(&json_schema.schema)?;
+            let json = generate_json_from_schema(&json_schema.schema)?;
             Ok(DataValue::Json(json))
         } else {
             // Generate a simple random JSON object
@@ -146,7 +149,9 @@ impl DefaultDataGenerator {
                 let key = format!("field_{}", i);
                 let value = match rng.random_range(0..4) {
                     0 => serde_json::Value::String(format!("value_{}", rng.random_range(0..100))),
-                    1 => serde_json::Value::Number(serde_json::Number::from(rng.random_range(0..1000))),
+                    1 => serde_json::Value::Number(serde_json::Number::from(
+                        rng.random_range(0..1000),
+                    )),
                     2 => serde_json::Value::Bool(rng.random_bool(0.5)),
                     _ => serde_json::Value::Null,
                 };
@@ -154,43 +159,6 @@ impl DefaultDataGenerator {
             }
 
             Ok(DataValue::Json(serde_json::Value::Object(obj)))
-        }
-    }
-
-    /// Generate JSON value from a JSON Schema definition
-    fn generate_json_from_schema(&self, schema: &serde_json::Value) -> Result<serde_json::Value> {
-        use rand::Rng;
-        let mut rng = rand::rng();
-
-        match schema.get("type").and_then(|t| t.as_str()) {
-            Some("string") => {
-                Ok(serde_json::Value::String(format!("str_{}", rng.random_range(0..10000))))
-            }
-            Some("number") | Some("integer") => {
-                Ok(serde_json::Value::Number(serde_json::Number::from(rng.random_range(0..10000))))
-            }
-            Some("boolean") => {
-                Ok(serde_json::Value::Bool(rng.random_bool(0.5)))
-            }
-            Some("array") => {
-                let items = schema.get("items").cloned().unwrap_or(serde_json::json!({"type": "string"}));
-                let len = rng.random_range(1..=5);
-                let mut arr = Vec::with_capacity(len);
-                for _ in 0..len {
-                    arr.push(self.generate_json_from_schema(&items)?);
-                }
-                Ok(serde_json::Value::Array(arr))
-            }
-            Some("object") => {
-                let mut obj = serde_json::Map::new();
-                if let Some(properties) = schema.get("properties").and_then(|p| p.as_object()) {
-                    for (key, prop_schema) in properties {
-                        obj.insert(key.clone(), self.generate_json_from_schema(prop_schema)?);
-                    }
-                }
-                Ok(serde_json::Value::Object(obj))
-            }
-            _ => Ok(serde_json::Value::Null),
         }
     }
 
@@ -221,15 +189,13 @@ impl DefaultDataGenerator {
                 let value = self.uuid_generator.generate(field)?;
                 Ok(DataValue::Uuid(value))
             }
-            FieldType::Json { schema } => {
-                self.generate_json_value(schema)
-            }
-            FieldType::Array { element_type, min_length, max_length } => {
-                self.generate_array_value(element_type, *min_length, *max_length)
-            }
-            FieldType::Object { fields } => {
-                self.generate_object_value(fields)
-            }
+            FieldType::Json { schema } => self.generate_json_value(schema),
+            FieldType::Array {
+                element_type,
+                min_length,
+                max_length,
+            } => self.generate_array_value(element_type, *min_length, *max_length),
+            FieldType::Object { fields } => self.generate_object_value(fields),
             FieldType::Reference { .. } => {
                 // Generate a UUID placeholder for FK references
                 // Actual cross-schema resolution uses previously generated datasets
@@ -239,13 +205,56 @@ impl DefaultDataGenerator {
     }
 }
 
+/// Generate JSON value from a JSON Schema definition
+fn generate_json_from_schema(schema: &serde_json::Value) -> Result<serde_json::Value> {
+    use rand::Rng;
+    let mut rng = rand::rng();
+
+    match schema.get("type").and_then(|t| t.as_str()) {
+        Some("string") => Ok(serde_json::Value::String(format!(
+            "str_{}",
+            rng.random_range(0..10000)
+        ))),
+        Some("number") | Some("integer") => Ok(serde_json::Value::Number(
+            serde_json::Number::from(rng.random_range(0..10000)),
+        )),
+        Some("boolean") => Ok(serde_json::Value::Bool(rng.random_bool(0.5))),
+        Some("array") => {
+            let items = schema
+                .get("items")
+                .cloned()
+                .unwrap_or(serde_json::json!({"type": "string"}));
+            let len = rng.random_range(1..=5);
+            let mut arr = Vec::with_capacity(len);
+            for _ in 0..len {
+                arr.push(generate_json_from_schema(&items)?);
+            }
+            Ok(serde_json::Value::Array(arr))
+        }
+        Some("object") => {
+            let mut obj = serde_json::Map::new();
+            if let Some(properties) = schema.get("properties").and_then(|p| p.as_object()) {
+                for (key, prop_schema) in properties {
+                    obj.insert(key.clone(), generate_json_from_schema(prop_schema)?);
+                }
+            }
+            Ok(serde_json::Value::Object(obj))
+        }
+        _ => Ok(serde_json::Value::Null),
+    }
+}
+
 #[async_trait]
 impl DataGeneratorPort for DefaultDataGenerator {
     async fn generate_value(&self, field: &FieldDefinition) -> Result<DataValue> {
         self.generate_value_sync(field)
     }
 
-    async fn generate_values(&self, field: &FieldDefinition, count: usize) -> Result<Vec<DataValue>> {
+    async fn generate_values(
+        &self,
+        field: &FieldDefinition,
+        count: usize,
+    ) -> Result<Vec<DataValue>> {
         match &field.field_type {
             FieldType::String { .. } => {
                 let strings = self.string_generator.generate_batch_sync(field, count)?;
@@ -403,7 +412,10 @@ impl DataGeneratorPort for DefaultDataGenerator {
                 .map(|i| {
                     let mut fields = HashMap::with_capacity(field_count);
                     for (field_idx, field_name) in ctx.field_names.iter().enumerate() {
-                        fields.insert(field_name.clone(), Arc::new(field_values[field_idx][i].clone()));
+                        fields.insert(
+                            field_name.clone(),
+                            Arc::new(field_values[field_idx][i].clone()),
+                        );
                     }
 
                     DataRow {
@@ -439,7 +451,10 @@ impl DataGeneratorPort for DefaultDataGenerator {
         let uuid_gen = self.uuid_generator.clone();
 
         let stream = futures::stream::unfold(
-            (0usize, remaining, schema, string_gen, int_gen, float_gen, bool_gen, dt_gen, uuid_gen),
+            (
+                0usize, remaining, schema, string_gen, int_gen, float_gen, bool_gen, dt_gen,
+                uuid_gen,
+            ),
             move |(generated, remaining, schema, sg, ig, fg, bg, dg, ug)| async move {
                 if generated >= remaining {
                     return None;
@@ -456,7 +471,20 @@ impl DataGeneratorPort for DefaultDataGenerator {
                 };
 
                 let result = generator.generate_rows(&schema, this_batch).await;
-                Some((result, (generated + this_batch, remaining, schema, sg, ig, fg, bg, dg, ug)))
+                Some((
+                    result,
+                    (
+                        generated + this_batch,
+                        remaining,
+                        schema,
+                        sg,
+                        ig,
+                        fg,
+                        bg,
+                        dg,
+                        ug,
+                    ),
+                ))
             },
         );
 
@@ -503,7 +531,10 @@ mod tests {
         let field = FieldDefinition {
             name: "tags".to_string(),
             field_type: FieldType::Array {
-                element_type: Box::new(FieldType::Integer { min: Some(1), max: Some(100) }),
+                element_type: Box::new(FieldType::Integer {
+                    min: Some(1),
+                    max: Some(100),
+                }),
                 min_length: Some(3),
                 max_length: Some(5),
             },
@@ -536,12 +567,20 @@ mod tests {
                 fields: vec![
                     ObjectField {
                         name: "street".to_string(),
-                        field_type: FieldType::String { min_length: Some(5), max_length: Some(30), pattern: None },
+                        field_type: FieldType::String {
+                            min_length: Some(5),
+                            max_length: Some(30),
+                            pattern: None,
+                        },
                         required: true,
                     },
                     ObjectField {
                         name: "city".to_string(),
-                        field_type: FieldType::String { min_length: Some(3), max_length: Some(20), pattern: None },
+                        field_type: FieldType::String {
+                            min_length: Some(3),
+                            max_length: Some(20),
+                            pattern: None,
+                        },
                         required: true,
                     },
                 ],
@@ -586,22 +625,28 @@ mod tests {
 
         let schema = DataSchemaBuilder::new("test".to_string(), "1.0".to_string())
             .add_field(
-                FieldDefinitionBuilder::new("name".to_string(), FieldType::String {
-                    min_length: Some(5),
-                    max_length: Some(20),
-                    pattern: None,
-                })
+                FieldDefinitionBuilder::new(
+                    "name".to_string(),
+                    FieldType::String {
+                        min_length: Some(5),
+                        max_length: Some(20),
+                        pattern: None,
+                    },
+                )
                 .required(true)
-                .build()
+                .build(),
             )
             .add_field(
-                FieldDefinitionBuilder::new("email".to_string(), FieldType::String {
-                    min_length: None,
-                    max_length: None,
-                    pattern: Some(StringPattern::Email),
-                })
+                FieldDefinitionBuilder::new(
+                    "email".to_string(),
+                    FieldType::String {
+                        min_length: None,
+                        max_length: None,
+                        pattern: Some(StringPattern::Email),
+                    },
+                )
                 .required(true)
-                .build()
+                .build(),
             )
             .build()
             .unwrap();
@@ -619,13 +664,16 @@ mod tests {
 
         let schema = DataSchemaBuilder::new("test".to_string(), "1.0".to_string())
             .add_field(
-                FieldDefinitionBuilder::new("name".to_string(), FieldType::String {
-                    min_length: Some(5),
-                    max_length: Some(20),
-                    pattern: None,
-                })
+                FieldDefinitionBuilder::new(
+                    "name".to_string(),
+                    FieldType::String {
+                        min_length: Some(5),
+                        max_length: Some(20),
+                        pattern: None,
+                    },
+                )
                 .required(true)
-                .build()
+                .build(),
             )
             .build()
             .unwrap();
