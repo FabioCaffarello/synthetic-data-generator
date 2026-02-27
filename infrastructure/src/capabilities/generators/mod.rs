@@ -9,6 +9,7 @@ pub mod datetime;
 pub mod distribution;
 pub mod float;
 pub mod integer;
+pub mod plugin_adapters;
 pub mod reference;
 pub mod string;
 pub mod temporal;

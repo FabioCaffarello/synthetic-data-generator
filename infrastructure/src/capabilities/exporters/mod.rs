@@ -7,6 +7,7 @@ pub mod avro;
 pub mod csv;
 pub mod json;
 pub mod parquet;
+pub mod plugin_adapters;
 // pub mod delta;    // Will be implemented next
 
 pub use csv::*;

@@ -14,6 +14,7 @@ pub use synthetic_data_core::{CoreError, Result};
 // Capabilities - what the system can do
 pub mod capabilities;
 pub mod config;
+pub mod plugins;
 
 // Adapters - how the system connects to the external world
 // pub mod adapters;

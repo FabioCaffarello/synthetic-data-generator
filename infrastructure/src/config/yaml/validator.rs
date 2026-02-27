@@ -298,6 +298,7 @@ mod tests {
             export: None,
             validation: None,
             integration: None,
+            plugins: None,
         };
 
         assert!(validate_config(&config).is_ok());
@@ -316,6 +317,7 @@ mod tests {
             export: None,
             validation: None,
             integration: None,
+            plugins: None,
         };
 
         assert!(validate_config(&config).is_err());

@@ -10,3 +10,4 @@ pub mod exporters;
 pub mod generators;
 pub mod metrics;
 pub mod schema;
+pub mod transforms;

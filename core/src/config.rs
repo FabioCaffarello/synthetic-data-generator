@@ -30,6 +30,25 @@ pub struct GenerationConfig {
 
     /// Integration settings
     pub integration: Option<IntegrationConfig>,
+
+    /// Plugin configuration (optional — when absent, built-in defaults are used)
+    pub plugins: Option<PluginsConfig>,
+}
+
+/// Plugin configuration section.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PluginsConfig {
+    /// Transform plugins to apply between generation and export.
+    pub transforms: Option<Vec<TransformPluginConfig>>,
+}
+
+/// Configuration for a single transform plugin.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TransformPluginConfig {
+    /// Transform plugin name (must match a registered transform).
+    pub name: String,
+    /// Plugin-specific options.
+    pub options: Option<HashMap<String, serde_json::Value>>,
 }
 
 /// Metadata about the configuration

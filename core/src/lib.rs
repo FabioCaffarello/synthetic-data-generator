@@ -6,6 +6,7 @@
 pub mod application;
 pub mod config;
 pub mod domain;
+pub mod plugins;
 pub mod ports;
 
 pub use domain::*;
@@ -50,6 +51,9 @@ pub enum CoreError {
 
     #[error("IO error: {message}")]
     Io { message: String },
+
+    #[error("Plugin error: {message}")]
+    Plugin { message: String },
 }
 
 pub type Result<T> = std::result::Result<T, CoreError>;

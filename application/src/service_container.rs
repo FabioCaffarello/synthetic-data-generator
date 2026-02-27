@@ -8,15 +8,13 @@ use std::sync::Arc;
 
 use synthetic_data_core::config::GenerationConfig;
 use synthetic_data_core::domain::*;
-use synthetic_data_core::ports::DataGeneratorPort;
+use synthetic_data_core::plugins::{PluginRegistry, TransformContext, TransformPipeline};
+use synthetic_data_core::ports::{DataExporterPort, DataGeneratorPort};
 use synthetic_data_core::Result;
-use synthetic_data_infrastructure::capabilities::exporters::DataExporterPort;
-use synthetic_data_infrastructure::capabilities::generators::DefaultDataGenerator;
 use synthetic_data_infrastructure::config::yaml::{
     convert_config_to_schema, parse_from_file, validate_config,
 };
-
-use crate::exporter_factory;
+use synthetic_data_infrastructure::plugins::register_builtin_plugins;
 
 /// Holds parsed configuration and provides high-level use case methods.
 ///
@@ -24,7 +22,8 @@ use crate::exporter_factory;
 /// boundaries create a `ServiceContainer` and call its methods.
 pub struct ServiceContainer {
     config: GenerationConfig,
-    generator: Arc<DefaultDataGenerator>,
+    registry: PluginRegistry,
+    transform_pipeline: TransformPipeline,
 }
 
 /// Result of a generation + export pipeline run.
@@ -42,21 +41,58 @@ impl ServiceContainer {
     pub fn from_yaml(path: &Path) -> Result<Self> {
         let config = parse_from_file(path)?;
         validate_config(&config)?;
-        let seed = config.generation.seed;
-        Ok(Self {
-            config,
-            generator: Arc::new(DefaultDataGenerator::with_seed(seed)),
-        })
+        Self::build(config)
     }
 
     /// Build a container from an already-parsed config.
     pub fn from_config(config: GenerationConfig) -> Result<Self> {
         config.validate()?;
+        Self::build(config)
+    }
+
+    /// Internal: build registry + pipeline from config.
+    fn build(config: GenerationConfig) -> Result<Self> {
         let seed = config.generation.seed;
+
+        // Build plugin registry with all built-in plugins
+        let mut registry = PluginRegistry::new();
+        register_builtin_plugins(&mut registry, seed)?;
+
+        // Build transform pipeline from config
+        let transform_pipeline = Self::build_pipeline(&config, &registry)?;
+
         Ok(Self {
             config,
-            generator: Arc::new(DefaultDataGenerator::with_seed(seed)),
+            registry,
+            transform_pipeline,
         })
+    }
+
+    /// Build the transform pipeline from config.
+    fn build_pipeline(
+        config: &GenerationConfig,
+        registry: &PluginRegistry,
+    ) -> Result<TransformPipeline> {
+        let mut pipeline = TransformPipeline::new();
+
+        if let Some(plugins_config) = &config.plugins {
+            if let Some(transforms) = &plugins_config.transforms {
+                for tc in transforms {
+                    let transform = registry.get_transform(&tc.name).ok_or_else(|| {
+                        synthetic_data_core::CoreError::Plugin {
+                            message: format!(
+                                "Transform plugin '{}' is not registered. Available: {:?}",
+                                tc.name,
+                                registry.list_transform_names()
+                            ),
+                        }
+                    })?;
+                    pipeline.add(Arc::clone(transform));
+                }
+            }
+        }
+
+        Ok(pipeline)
     }
 
     /// Get a reference to the parsed config.
@@ -69,12 +105,23 @@ impl ServiceContainer {
         &mut self.config
     }
 
-    /// Run the full generate → export pipeline for every schema in the config.
+    /// Get a reference to the plugin registry.
+    pub fn registry(&self) -> &PluginRegistry {
+        &self.registry
+    }
+
+    /// Get a reference to the transform pipeline.
+    pub fn transform_pipeline(&self) -> &TransformPipeline {
+        &self.transform_pipeline
+    }
+
+    /// Run the full generate → transform → export pipeline for every schema in the config.
     ///
     /// For each schema defined in the YAML configuration:
     /// 1. Converts YAML schema config to domain DataSchema
     /// 2. Generates the configured number of rows
-    /// 3. Exports to the configured format and path
+    /// 3. Applies transform pipeline (if configured)
+    /// 4. Exports to the configured format and path
     ///
     /// Returns a result per schema.
     pub async fn generate_all(
@@ -88,17 +135,35 @@ impl ServiceContainer {
             .map(|e| e.format.as_str())
             .unwrap_or("json");
 
-        let exporter = exporter_factory::create_exporter(format).ok_or_else(|| {
+        let exporter = self.registry.get_exporter(format).cloned().ok_or_else(|| {
             synthetic_data_core::CoreError::Export {
-                message: format!("Unsupported export format: '{}'", format),
+                message: format!(
+                    "Unsupported export format: '{}'. Available: {:?}",
+                    format,
+                    self.registry.list_exporter_names()
+                ),
             }
         })?;
+
+        let generator = self
+            .registry
+            .get_generator("default")
+            .cloned()
+            .ok_or_else(|| synthetic_data_core::CoreError::Generation {
+                message: "No 'default' generator registered".to_string(),
+            })?;
 
         let mut results = Vec::with_capacity(self.config.schemas.len());
 
         for schema_config in &self.config.schemas {
             let result = self
-                .generate_schema(schema_config, &exporter, format, output_dir_override)
+                .generate_schema(
+                    schema_config,
+                    &generator,
+                    &exporter,
+                    format,
+                    output_dir_override,
+                )
                 .await?;
             results.push(result);
         }
@@ -106,10 +171,11 @@ impl ServiceContainer {
         Ok(results)
     }
 
-    /// Generate and export a single schema.
+    /// Generate, transform, and export a single schema.
     async fn generate_schema(
         &self,
         schema_config: &synthetic_data_core::config::SchemaConfig,
+        generator: &Arc<dyn DataGeneratorPort>,
         exporter: &Arc<dyn DataExporterPort>,
         format: &str,
         output_dir_override: Option<&Path>,
@@ -118,10 +184,15 @@ impl ServiceContainer {
         let data_schema = convert_config_to_schema(schema_config)?;
 
         // Generate rows
-        let rows = self
-            .generator
+        let mut rows = generator
             .generate_rows(&data_schema, self.config.generation.row_count)
             .await?;
+
+        // Apply transform pipeline
+        if !self.transform_pipeline.is_empty() {
+            let transform_ctx = TransformContext::new(&data_schema);
+            rows = self.transform_pipeline.apply_batch(rows, &transform_ctx)?;
+        }
 
         let row_count = rows.len();
 
@@ -171,12 +242,26 @@ impl ServiceContainer {
         }
 
         if let Some(export) = &self.config.export {
-            if exporter_factory::create_exporter(&export.format).is_none() {
+            if !self.registry.has_exporter(&export.format) {
                 errors.push(format!(
                     "Unsupported export format '{}'. Supported: {:?}",
                     export.format,
-                    exporter_factory::supported_formats()
+                    self.registry.list_exporter_names()
                 ));
+            }
+        }
+
+        if let Some(plugins_config) = &self.config.plugins {
+            if let Some(transforms) = &plugins_config.transforms {
+                for tc in transforms {
+                    if self.registry.get_transform(&tc.name).is_none() {
+                        errors.push(format!(
+                            "Unknown transform plugin '{}'. Available: {:?}",
+                            tc.name,
+                            self.registry.list_transform_names()
+                        ));
+                    }
+                }
             }
         }
 

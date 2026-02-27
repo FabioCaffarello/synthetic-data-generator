@@ -5,13 +5,15 @@
 //!
 //! ## Design
 //!
-//! - `ServiceContainer` wires infrastructure adapters to domain ports
+//! - `ServiceContainer` wires infrastructure adapters to domain ports via `PluginRegistry`
 //! - Use case functions orchestrate multi-step workflows
 //! - CLI and API crates depend on this layer instead of wiring directly
 
-mod exporter_factory;
+#[allow(deprecated)]
+pub mod exporter_factory;
 mod service_container;
 
+#[allow(deprecated)]
 pub use exporter_factory::*;
 pub use service_container::*;
 
