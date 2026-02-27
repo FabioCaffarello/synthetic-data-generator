@@ -1,0 +1,14 @@
+{
+  "active": [
+    {
+      "slug": "syngen-evolution",
+      "path": "plans/syngen-evolution.md",
+      "title": "Syngen Evolution Plan — From Baseline to Enterprise-Grade Platform",
+      "summary": "Transform syngen from a production-ready synthetic data generator into a comprehensive, extensible, enterprise-grade synthetic data platform with ML-driven generation, privacy-first design, plugin architecture, full observability, and deep ecosystem integration.",
+      "linkedAt": "2026-02-27T16:43:30.460Z",
+      "status": "active"
+    }
+  ],
+  "completed": [],
+  "primary": "syngen-evolution"
+}

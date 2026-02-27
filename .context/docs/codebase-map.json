@@ -1,0 +1,147 @@
+{
+  "version": "1.0.0",
+  "generated": "2026-02-27T16:27:40.486Z",
+  "stack": {
+    "primaryLanguage": "rust",
+    "languages": [
+      "rust"
+    ],
+    "frameworks": [],
+    "buildTools": [],
+    "testFrameworks": [],
+    "packageManager": null,
+    "isMonorepo": false,
+    "hasDocker": false,
+    "hasCI": true
+  },
+  "structure": {
+    "totalFiles": 6198,
+    "rootPath": ".",
+    "topDirectories": [
+      {
+        "name": "application",
+        "fileCount": 2,
+        "description": "Application entry (Next.js app router)"
+      },
+      {
+        "name": "cli",
+        "fileCount": 9,
+        "description": "Module directory"
+      },
+      {
+        "name": "core",
+        "fileCount": 10,
+        "description": "Core application logic"
+      },
+      {
+        "name": "docs",
+        "fileCount": 1,
+        "description": "Documentation files"
+      },
+      {
+        "name": "examples",
+        "fileCount": 4,
+        "description": "Example definitions"
+      },
+      {
+        "name": "infrastructure",
+        "fileCount": 36,
+        "description": "Module directory"
+      },
+      {
+        "name": "kafka",
+        "fileCount": 5,
+        "description": "Module directory"
+      },
+      {
+        "name": "output",
+        "fileCount": 22,
+        "description": "Module directory"
+      },
+      {
+        "name": "streaming",
+        "fileCount": 8,
+        "description": "Module directory"
+      },
+      {
+        "name": "target",
+        "fileCount": 6091,
+        "description": "Module directory"
+      }
+    ],
+    "languageDistribution": [
+      {
+        "extension": ".o",
+        "count": 2713
+      },
+      {
+        "extension": ".d",
+        "count": 966
+      },
+      {
+        "extension": ".rmeta",
+        "count": 808
+      },
+      {
+        "extension": ".bc",
+        "count": 654
+      },
+      {
+        "extension": ".rlib",
+        "count": 352
+      },
+      {
+        "extension": ".bin",
+        "count": 146
+      },
+      {
+        "extension": ".rs",
+        "count": 77
+      },
+      {
+        "extension": ".timestamp",
+        "count": 46
+      },
+      {
+        "extension": ".lock",
+        "count": 45
+      },
+      {
+        "extension": ".dylib",
+        "count": 31
+      }
+    ]
+  },
+  "architecture": {
+    "layers": [],
+    "patterns": [],
+    "entryPoints": [],
+    "mainEntryPoints": [],
+    "moduleExports": []
+  },
+  "symbols": {
+    "classes": [],
+    "interfaces": [],
+    "functions": [],
+    "types": [],
+    "enums": []
+  },
+  "publicAPI": [],
+  "dependencies": {
+    "mostImported": []
+  },
+  "stats": {
+    "totalSymbols": 0,
+    "exportedSymbols": 0,
+    "analysisTimeMs": 6
+  },
+  "keyFiles": [],
+  "navigation": {
+    "tests": "src/**/*.test.ts",
+    "config": [],
+    "types": [],
+    "mainLogic": [
+      "src"
+    ]
+  }
+}
