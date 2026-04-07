@@ -1,0 +1,105 @@
+## IoT sensor telemetry with correlated readings.
+## Use case: simulate a fleet of IoT devices reporting temperature and humidity
+## readings where humidity is linearly correlated with temperature.
+##
+## Run:    syngen generate -c examples/configs/use-cases/iot-sensor-data.yaml -o output/
+## Expect: output/devices.json (100 rows) + output/readings.json (100 rows)
+##         readings.device_id values are a subset of devices.device_id (FK integrity).
+##         humidity tracks temperature via linear correlation.
+version: "1.0"
+metadata:
+  name: "iot-sensor-data"
+  description: "IoT device telemetry with correlated sensor readings"
+  tags: ["iot", "correlations", "foreign-keys", "temporal"]
+
+generation:
+  seed: 42
+  row_count: 100
+  batch_size: 100
+  parallelism:
+    enabled: true
+
+schemas:
+  - name: "devices"
+    fields:
+      - name: "device_id"
+        type: "uuid"
+        required: true
+        constraints: ["unique"]
+
+      - name: "device_type"
+        type: "string"
+        pattern:
+          values: ["thermostat", "humidity_sensor", "air_quality", "motion_detector"]
+
+      - name: "location"
+        type: "string"
+        pattern:
+          values: ["warehouse-A", "warehouse-B", "office-1", "office-2", "lab"]
+
+      - name: "firmware_version"
+        type: "string"
+        pattern:
+          values: ["1.0.0", "1.1.0", "1.2.3", "2.0.0"]
+
+  - name: "readings"
+    dependencies:
+      - schema: "devices"
+        relationship: "foreign_key"
+        field: "device_id"
+    fields:
+      - name: "reading_id"
+        type: "uuid"
+        required: true
+        constraints: ["unique"]
+
+      - name: "device_id"
+        type: "reference"
+        reference:
+          schema: "devices"
+          field: "device_id"
+
+      - name: "timestamp"
+        type: "date_time"
+        range:
+          start: "2024-06-01T00:00:00Z"
+          end: "2024-06-30T23:59:59Z"
+
+      - name: "temperature"
+        type: "float"
+        min: -10.0
+        max: 45.0
+        precision: 2
+        distribution:
+          type: "normal"
+          mean: 22.0
+          std_dev: 6.0
+
+      - name: "humidity"
+        type: "float"
+        min: 20.0
+        max: 95.0
+        precision: 1
+
+      - name: "battery_level"
+        type: "float"
+        min: 0.0
+        max: 100.0
+        precision: 1
+
+    correlations:
+      # Humidity rises with temperature (simplified linear model)
+      - source: "temperature"
+        target: "humidity"
+        correlation_type: "linear"
+        params:
+          coefficient: 1.2
+          noise: 5.0
+
+export:
+  format: "json"
+  output:
+    path: "output/{schema_name}.json"
+  json_schema:
+    enabled: true
+    output_path: "output/{schema_name}.schema.json"

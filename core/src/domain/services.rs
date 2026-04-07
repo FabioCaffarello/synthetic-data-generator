@@ -69,8 +69,17 @@ impl SchemaValidationService {
     /// Validate relationships between fields
     fn validate_field_relationships(schema: &DataSchema) -> Result<()> {
         for field in &schema.fields {
-            if let FieldType::Reference { field_name, .. } = &field.field_type {
-                // Check that referenced field exists
+            if let FieldType::Reference {
+                field_name,
+                schema_name,
+                ..
+            } = &field.field_type
+            {
+                // Cross-schema references are validated at DAG level, not here
+                if schema_name.is_some() {
+                    continue;
+                }
+                // Check that referenced field exists in this schema
                 if !schema.fields.iter().any(|f| f.name == *field_name) {
                     return Err(CoreError::Schema {
                         message: format!(
@@ -127,12 +136,20 @@ impl SchemaValidationService {
 
     /// Validate reference integrity
     fn validate_reference_integrity(schema: &DataSchema) -> Result<()> {
-        // Check for circular references
+        // Check for circular references (intra-schema only)
         let mut reference_graph = HashMap::new();
 
         for field in &schema.fields {
-            if let FieldType::Reference { field_name, .. } = &field.field_type {
-                reference_graph.insert(field.name.clone(), field_name.clone());
+            if let FieldType::Reference {
+                field_name,
+                schema_name,
+                ..
+            } = &field.field_type
+            {
+                // Only track intra-schema references for cycle detection
+                if schema_name.is_none() {
+                    reference_graph.insert(field.name.clone(), field_name.clone());
+                }
             }
         }
 
@@ -199,8 +216,16 @@ impl DataGenerationService {
         for field in &schema.fields {
             let mut field_deps = Vec::new();
 
-            if let FieldType::Reference { field_name, .. } = &field.field_type {
-                field_deps.push(field_name.clone());
+            if let FieldType::Reference {
+                field_name,
+                schema_name,
+                ..
+            } = &field.field_type
+            {
+                // Only track intra-schema field dependencies
+                if schema_name.is_none() {
+                    field_deps.push(field_name.clone());
+                }
             }
 
             // Check default strategies that depend on other fields
@@ -883,6 +908,7 @@ mod tests {
             name: "ref_id".to_string(),
             field_type: FieldType::Reference {
                 field_name: "id".to_string(),
+                schema_name: None,
                 transform: None,
             },
             constraints: vec![],
@@ -905,6 +931,7 @@ mod tests {
             name: "ref_id".to_string(),
             field_type: FieldType::Reference {
                 field_name: "nonexistent".to_string(), // References non-existent field
+                schema_name: None,
                 transform: None,
             },
             constraints: vec![],
@@ -932,6 +959,7 @@ mod tests {
             name: "field1".to_string(),
             field_type: FieldType::Reference {
                 field_name: "field2".to_string(),
+                schema_name: None,
                 transform: None,
             },
             constraints: vec![],
@@ -944,6 +972,7 @@ mod tests {
             name: "field2".to_string(),
             field_type: FieldType::Reference {
                 field_name: "field1".to_string(),
+                schema_name: None,
                 transform: None,
             },
             constraints: vec![],

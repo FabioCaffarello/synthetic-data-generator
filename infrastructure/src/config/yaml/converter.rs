@@ -82,11 +82,7 @@ fn convert_field_type(field_type_config: &FieldTypeConfig) -> Result<FieldType> 
                 pattern,
             })
         }
-        FieldTypeConfig::Integer {
-            min,
-            max,
-            distribution: _,
-        } => Ok(FieldType::Integer {
+        FieldTypeConfig::Integer { min, max, .. } => Ok(FieldType::Integer {
             min: *min,
             max: *max,
         }),
@@ -94,7 +90,7 @@ fn convert_field_type(field_type_config: &FieldTypeConfig) -> Result<FieldType> 
             min,
             max,
             precision,
-            distribution: _,
+            ..
         } => Ok(FieldType::Float {
             min: *min,
             max: *max,
@@ -131,9 +127,10 @@ fn convert_field_type(field_type_config: &FieldTypeConfig) -> Result<FieldType> 
             })
         }
         FieldTypeConfig::Reference { reference } => {
-            // Reference fields will be resolved during generation
+            // Cross-schema references carry the schema name for DAG-ordered resolution
             Ok(FieldType::Reference {
                 field_name: reference.field.clone(),
+                schema_name: Some(reference.schema.clone()),
                 transform: None,
             })
         }
@@ -337,42 +334,64 @@ pub fn convert_correlation(corr_config: &CorrelationConfig) -> Result<FieldCorre
                     message: "Categorical correlation requires 'mapping' in params".to_string(),
                 })?;
 
-            let mut mapping = std::collections::HashMap::new();
+            // Detect whether the mapping uses mean/std_dev (distribution-based)
+            // or value/weight arrays (discrete weighted).
+            let mut is_distribution = false;
+            let mut dist_mapping = std::collections::HashMap::new();
+            let mut discrete_mapping = std::collections::HashMap::new();
+
             if let Some(obj) = mapping_value.as_object() {
+                // Peek at first entry to determine format
+                if let Some(first_val) = obj.values().next() {
+                    if let Some(first_obj) = first_val.as_object() {
+                        is_distribution = first_obj.contains_key("mean");
+                    }
+                }
+
                 for (key, val) in obj {
                     let data_key = DataValue::String(key.clone());
-                    let mut weighted_values = Vec::new();
 
-                    if let Some(val_obj) = val.as_object() {
-                        let mean = val_obj.get("mean").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                        let std_dev = val_obj
-                            .get("std_dev")
-                            .and_then(|v| v.as_f64())
-                            .unwrap_or(1.0);
-                        weighted_values.push((DataValue::Float(mean), 1.0));
-                        weighted_values.push((DataValue::Float(std_dev), 0.0));
-                    } else if let Some(arr) = val.as_array() {
-                        for item in arr {
-                            if let Some(item_obj) = item.as_object() {
-                                let value = item_obj
-                                    .get("value")
-                                    .map(json_value_to_data_value)
-                                    .transpose()?
-                                    .unwrap_or(DataValue::Null);
-                                let weight = item_obj
-                                    .get("weight")
-                                    .and_then(|v| v.as_f64())
-                                    .unwrap_or(1.0);
-                                weighted_values.push((value, weight));
+                    if is_distribution {
+                        if let Some(val_obj) = val.as_object() {
+                            let mean = val_obj.get("mean").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                            let std_dev = val_obj
+                                .get("std_dev")
+                                .and_then(|v| v.as_f64())
+                                .unwrap_or(1.0);
+                            dist_mapping.insert(data_key, (mean, std_dev));
+                        }
+                    } else {
+                        let mut weighted_values = Vec::new();
+                        if let Some(arr) = val.as_array() {
+                            for item in arr {
+                                if let Some(item_obj) = item.as_object() {
+                                    let value = item_obj
+                                        .get("value")
+                                        .map(json_value_to_data_value)
+                                        .transpose()?
+                                        .unwrap_or(DataValue::Null);
+                                    let weight = item_obj
+                                        .get("weight")
+                                        .and_then(|v| v.as_f64())
+                                        .unwrap_or(1.0);
+                                    weighted_values.push((value, weight));
+                                }
                             }
                         }
+                        discrete_mapping.insert(data_key, weighted_values);
                     }
-
-                    mapping.insert(data_key, weighted_values);
                 }
             }
 
-            CorrelationType::Categorical { mapping }
+            if is_distribution {
+                CorrelationType::CategoricalDistribution {
+                    mapping: dist_mapping,
+                }
+            } else {
+                CorrelationType::Categorical {
+                    mapping: discrete_mapping,
+                }
+            }
         }
         "derived" => {
             let params = corr_config
@@ -467,6 +486,22 @@ pub fn get_field_distribution(field_config: &FieldConfig) -> Result<Option<Distr
         },
         _ => Ok(None),
     }
+}
+
+/// Extract all field distributions from a schema config into a map keyed by field name.
+///
+/// Returns only fields that have an explicit distribution configured.
+/// Fields without distribution use uniform random (the default).
+pub fn extract_field_distributions(
+    schema_config: &SchemaConfig,
+) -> Result<std::collections::HashMap<String, Distribution>> {
+    let mut distributions = std::collections::HashMap::new();
+    for field in &schema_config.fields {
+        if let Some(dist) = get_field_distribution(field)? {
+            distributions.insert(field.name.clone(), dist);
+        }
+    }
+    Ok(distributions)
 }
 
 /// Convert DefaultStrategyConfig to domain DefaultStrategy
@@ -605,6 +640,70 @@ mod tests {
                 assert_eq!(noise, 0.1);
             }
             _ => panic!("Expected Linear correlation"),
+        }
+    }
+
+    #[test]
+    fn test_convert_categorical_distribution_correlation() {
+        let corr_config = CorrelationConfig {
+            source: "status".to_string(),
+            target: "amount".to_string(),
+            correlation_type: "categorical".to_string(),
+            params: Some(serde_json::json!({
+                "mapping": {
+                    "active": { "mean": 100.0, "std_dev": 10.0 },
+                    "inactive": { "mean": 20.0, "std_dev": 5.0 }
+                }
+            })),
+        };
+
+        let corr = convert_correlation(&corr_config).unwrap();
+        assert_eq!(corr.source_field, "status");
+        assert_eq!(corr.target_field, "amount");
+        match &corr.correlation_type {
+            CorrelationType::CategoricalDistribution { mapping } => {
+                let active = mapping
+                    .get(&DataValue::String("active".to_string()))
+                    .unwrap();
+                assert_eq!(*active, (100.0, 10.0));
+                let inactive = mapping
+                    .get(&DataValue::String("inactive".to_string()))
+                    .unwrap();
+                assert_eq!(*inactive, (20.0, 5.0));
+            }
+            _ => panic!(
+                "Expected CategoricalDistribution, got {:?}",
+                corr.correlation_type
+            ),
+        }
+    }
+
+    #[test]
+    fn test_convert_categorical_discrete_correlation() {
+        let corr_config = CorrelationConfig {
+            source: "tier".to_string(),
+            target: "discount".to_string(),
+            correlation_type: "categorical".to_string(),
+            params: Some(serde_json::json!({
+                "mapping": {
+                    "gold": [
+                        { "value": 0.2, "weight": 0.8 },
+                        { "value": 0.1, "weight": 0.2 }
+                    ]
+                }
+            })),
+        };
+
+        let corr = convert_correlation(&corr_config).unwrap();
+        match &corr.correlation_type {
+            CorrelationType::Categorical { mapping } => {
+                let gold = mapping.get(&DataValue::String("gold".to_string())).unwrap();
+                assert_eq!(gold.len(), 2);
+            }
+            _ => panic!(
+                "Expected Categorical (discrete), got {:?}",
+                corr.correlation_type
+            ),
         }
     }
 

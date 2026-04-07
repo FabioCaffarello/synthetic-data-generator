@@ -46,6 +46,7 @@ impl UuidGenerator {
                         let node_id: [u8; 6] = rng.random();
                         // For v1, we need to create a timestamp manually
                         // Using current time as base
+                        // SAFETY: SystemTime::now() is always >= UNIX_EPOCH.
                         let now = std::time::SystemTime::now()
                             .duration_since(std::time::UNIX_EPOCH)
                             .unwrap();
@@ -79,6 +80,7 @@ impl UuidGenerator {
                     }
                     UuidVersion::TimeBased => {
                         let node_id: [u8; 6] = rng.random();
+                        // SAFETY: SystemTime::now() is always >= UNIX_EPOCH.
                         let now = std::time::SystemTime::now()
                             .duration_since(std::time::UNIX_EPOCH)
                             .unwrap();

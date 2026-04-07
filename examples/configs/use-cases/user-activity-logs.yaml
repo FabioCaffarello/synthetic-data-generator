@@ -1,0 +1,67 @@
+## User activity log events for web analytics.
+## Use case: simulate a stream of user interactions on a web application
+## with exponentially distributed session durations (many short, few long).
+##
+## Run:    syngen generate -c examples/configs/use-cases/user-activity-logs.yaml -o output/
+## Expect: output/events.json (2000 rows)
+##         duration_ms follows an exponential distribution.
+version: "1.0"
+metadata:
+  name: "user-activity-logs"
+  description: "Web analytics event stream with exponential duration distribution"
+  tags: ["analytics", "events", "exponential"]
+
+generation:
+  seed: 42
+  row_count: 2000
+  batch_size: 1000
+  parallelism:
+    enabled: true
+
+schemas:
+  - name: "events"
+    fields:
+      - name: "event_type"
+        type: "string"
+        pattern:
+          values: ["page_view", "click", "purchase", "logout"]
+
+      - name: "user_id"
+        type: "uuid"
+
+      - name: "session_id"
+        type: "uuid"
+
+      - name: "timestamp"
+        type: "date_time"
+        range:
+          start: "2024-01-01T00:00:00Z"
+          end: "2024-03-31T23:59:59Z"
+
+      - name: "page_url"
+        type: "string"
+        pattern:
+          values:
+            - "/home"
+            - "/products"
+            - "/products/detail"
+            - "/cart"
+            - "/checkout"
+            - "/account"
+            - "/search"
+
+      - name: "duration_ms"
+        type: "integer"
+        min: 100
+        max: 300000
+        distribution:
+          type: "exponential"
+          lambda: 0.0005
+
+export:
+  format: "json"
+  output:
+    path: "output/{schema_name}.json"
+  json_schema:
+    enabled: true
+    output_path: "output/{schema_name}.schema.json"

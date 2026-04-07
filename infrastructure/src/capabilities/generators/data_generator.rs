@@ -6,21 +6,27 @@
 
 #[allow(unused_imports)]
 use super::{
-    boolean::BooleanGenerator, datetime::DateTimeGenerator, float::FloatGenerator,
-    integer::IntegerGenerator, string::StringGenerator, uuid::UuidGenerator,
+    boolean::BooleanGenerator, correlation::CorrelationEngine, datetime::DateTimeGenerator,
+    float::FloatGenerator, integer::IntegerGenerator, reference::ReferenceResolver,
+    string::StringGenerator, uuid::UuidGenerator,
 };
 use async_trait::async_trait;
 use futures::Stream;
 use rayon::prelude::*;
 use std::collections::HashMap;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
+use synthetic_data_core::domain::distributions::{Distribution, FieldCorrelation};
 use synthetic_data_core::{domain::*, ports::*, Result};
 
 /// Default implementation of DataGeneratorPort
 ///
 /// Coordinates different type-specific generators to create complete data rows
 /// based on schemas. Supports all field types including Array, Object, Json, and Reference.
+///
+/// When `parallel` is `true` (the default), row assembly uses a rayon thread pool.
+/// The pool size is controlled by `generation.parallelism.threads` in the YAML config.
+/// When `parallel` is `false`, row assembly is fully sequential.
 #[derive(Clone)]
 pub struct DefaultDataGenerator {
     /// String generator for string fields
@@ -35,6 +41,18 @@ pub struct DefaultDataGenerator {
     datetime_generator: Arc<DateTimeGenerator>,
     /// UUID generator for UUID fields
     uuid_generator: Arc<UuidGenerator>,
+    /// Reference resolver for cross-schema FK resolution
+    reference_resolver: Option<Arc<ReferenceResolver>>,
+    /// Per-field distribution overrides (field_name -> Distribution)
+    distributions: Arc<RwLock<HashMap<String, Distribution>>>,
+    /// Per-schema field correlations (set before each schema generation)
+    correlations: Arc<RwLock<Vec<FieldCorrelation>>>,
+    /// Seed for correlation engine
+    seed: Option<u64>,
+    /// Whether row assembly uses parallel iteration
+    parallel: bool,
+    /// Custom rayon thread pool (None = use rayon global pool)
+    thread_pool: Option<Arc<rayon::ThreadPool>>,
 }
 
 impl DefaultDataGenerator {
@@ -48,6 +66,12 @@ impl DefaultDataGenerator {
             boolean_generator: Arc::new(BooleanGenerator::new(seed)),
             datetime_generator: Arc::new(DateTimeGenerator::new(seed)),
             uuid_generator: Arc::new(UuidGenerator::new(seed)),
+            reference_resolver: None,
+            distributions: Arc::new(RwLock::new(HashMap::new())),
+            correlations: Arc::new(RwLock::new(Vec::new())),
+            seed,
+            parallel: true,
+            thread_pool: None,
         }
     }
 
@@ -60,12 +84,133 @@ impl DefaultDataGenerator {
             boolean_generator: Arc::new(BooleanGenerator::new(seed)),
             datetime_generator: Arc::new(DateTimeGenerator::new(seed)),
             uuid_generator: Arc::new(UuidGenerator::new(seed)),
+            reference_resolver: None,
+            distributions: Arc::new(RwLock::new(HashMap::new())),
+            correlations: Arc::new(RwLock::new(Vec::new())),
+            seed,
+            parallel: true,
+            thread_pool: None,
         }
     }
 
     /// Create with default string generator (backward compatibility)
     pub fn with_default_string_generator(seed: Option<u64>) -> Self {
         Self::with_seed(seed)
+    }
+
+    /// Configure parallelism for row assembly.
+    ///
+    /// When `enabled` is `true`, a custom rayon `ThreadPool` is built with the
+    /// given thread count (or the rayon default if `threads` is `None`).
+    /// When `enabled` is `false`, row assembly switches to sequential iteration.
+    pub fn set_parallelism(
+        &mut self,
+        enabled: bool,
+        threads: Option<usize>,
+    ) -> std::result::Result<(), rayon::ThreadPoolBuildError> {
+        self.parallel = enabled;
+        if enabled {
+            if let Some(n) = threads {
+                let pool = rayon::ThreadPoolBuilder::new().num_threads(n).build()?;
+                self.thread_pool = Some(Arc::new(pool));
+            }
+            // else: use rayon global pool (default num_cpus)
+        } else {
+            self.thread_pool = None;
+        }
+        Ok(())
+    }
+
+    /// Set the reference resolver for cross-schema FK resolution.
+    pub fn set_reference_resolver(&mut self, resolver: Arc<ReferenceResolver>) {
+        self.reference_resolver = Some(resolver);
+    }
+
+    /// Set per-field distribution overrides for the current schema generation.
+    ///
+    /// Distributions are keyed by field name. When a field has an entry here,
+    /// the generator uses the specified distribution instead of uniform random.
+    pub fn set_distributions(&self, distributions: HashMap<String, Distribution>) {
+        let mut lock = self.distributions.write().unwrap();
+        *lock = distributions;
+    }
+
+    /// Set per-schema field correlations.
+    ///
+    /// When correlations are present, row generation uses a two-pass approach:
+    /// independent fields are generated first, then correlated target fields
+    /// are derived from their source values via the CorrelationEngine.
+    pub fn set_correlations(&self, correlations: Vec<FieldCorrelation>) {
+        let mut lock = self.correlations.write().unwrap();
+        *lock = correlations;
+    }
+
+    /// Check whether correlations are active for the current schema.
+    fn has_correlations(&self) -> bool {
+        let lock = self.correlations.read().unwrap();
+        !lock.is_empty()
+    }
+
+    /// Generate a single row with correlation awareness (two-pass).
+    ///
+    /// Pass 1: generate all independent fields normally.
+    /// Pass 2: for each correlated target field, derive value from its source.
+    fn generate_row_correlated(&self, schema: &DataSchema) -> Result<DataRow> {
+        let correlations = self.correlations.read().unwrap().clone();
+        // Pass None for seed: the main generator already seeded the thread-local
+        // RNG at construction time. Re-seeding per row would reset the RNG state
+        // and produce identical correlated values across all rows.
+        let engine = CorrelationEngine::new(correlations, None);
+
+        let field_names: Vec<String> = schema.fields.iter().map(|f| f.name.clone()).collect();
+        let (independent, dependent) = engine.generation_order(&field_names)?;
+
+        let ctx = GenerationContext::from_schema(schema);
+        let mut row = DataRow::new();
+
+        // Build a field lookup for quick access
+        let field_map: HashMap<&str, &FieldDefinition> =
+            schema.fields.iter().map(|f| (f.name.as_str(), f)).collect();
+
+        // Pass 1: generate independent fields
+        for field_name in &independent {
+            if let Some(field_def) = field_map.get(field_name.as_str()) {
+                let value = self.generate_value_sync(field_def)?;
+                row.set_field(field_name.clone(), value, Some(&ctx));
+            }
+        }
+
+        // Pass 2: generate dependent fields using correlation engine
+        for target_name in &dependent {
+            let corrs = engine.get_correlations_for_target(target_name);
+
+            let mut correlated_value = None;
+            for corr in &corrs {
+                if let Some(source_val) = row.get_field(&corr.source_field, Some(&ctx)) {
+                    if let Some(val) =
+                        engine.apply_correlation(&corr.source_field, target_name, source_val)?
+                    {
+                        correlated_value = Some(val);
+                        break;
+                    }
+                }
+            }
+
+            let value = if let Some(cv) = correlated_value {
+                cv
+            } else {
+                // Fallback: generate independently if correlation couldn't be applied
+                if let Some(field_def) = field_map.get(target_name.as_str()) {
+                    self.generate_value_sync(field_def)?
+                } else {
+                    DataValue::Null
+                }
+            };
+
+            row.set_field(target_name.clone(), value, Some(&ctx));
+        }
+
+        Ok(row)
     }
 
     /// Generate a value for an Array field type
@@ -170,11 +315,23 @@ impl DefaultDataGenerator {
                 Ok(DataValue::String(value))
             }
             FieldType::Integer { .. } => {
-                let value = self.integer_generator.generate(field)?;
+                let dist_lock = self.distributions.read().unwrap();
+                let value = if let Some(dist) = dist_lock.get(&field.name) {
+                    self.integer_generator
+                        .generate_with_distribution(field, dist)?
+                } else {
+                    self.integer_generator.generate(field)?
+                };
                 Ok(DataValue::Integer(value))
             }
             FieldType::Float { .. } => {
-                let value = self.float_generator.generate(field)?;
+                let dist_lock = self.distributions.read().unwrap();
+                let value = if let Some(dist) = dist_lock.get(&field.name) {
+                    self.float_generator
+                        .generate_with_distribution(field, dist)?
+                } else {
+                    self.float_generator.generate(field)?
+                };
                 Ok(DataValue::Float(value))
             }
             FieldType::Boolean { .. } => {
@@ -196,10 +353,23 @@ impl DefaultDataGenerator {
                 max_length,
             } => self.generate_array_value(element_type, *min_length, *max_length),
             FieldType::Object { fields } => self.generate_object_value(fields),
-            FieldType::Reference { .. } => {
-                // Generate a UUID placeholder for FK references
-                // Actual cross-schema resolution uses previously generated datasets
-                Ok(DataValue::Uuid(uuid::Uuid::new_v4()))
+            FieldType::Reference {
+                field_name,
+                schema_name,
+                ..
+            } => {
+                if let Some(ref_schema) = schema_name {
+                    // Cross-schema reference: resolve from cached parent data
+                    if let Some(resolver) = &self.reference_resolver {
+                        resolver.resolve_cross_schema(ref_schema, field_name)
+                    } else {
+                        // No resolver available — generate UUID placeholder
+                        Ok(DataValue::Uuid(uuid::Uuid::new_v4()))
+                    }
+                } else {
+                    // Intra-row reference — handled at row assembly level
+                    Ok(DataValue::Uuid(uuid::Uuid::new_v4()))
+                }
             }
         }
     }
@@ -268,7 +438,13 @@ impl DataGeneratorPort for DefaultDataGenerator {
                 Ok(values)
             }
             FieldType::Integer { .. } => {
-                let integers = self.integer_generator.generate_batch_sync(field, count)?;
+                let dist_lock = self.distributions.read().unwrap();
+                let integers = if let Some(dist) = dist_lock.get(&field.name) {
+                    self.integer_generator
+                        .generate_batch_with_distribution(field, count, dist)?
+                } else {
+                    self.integer_generator.generate_batch_sync(field, count)?
+                };
                 let values: Vec<DataValue> = {
                     let mut vec = Vec::with_capacity(integers.len());
                     for i in integers {
@@ -279,7 +455,13 @@ impl DataGeneratorPort for DefaultDataGenerator {
                 Ok(values)
             }
             FieldType::Float { .. } => {
-                let floats = self.float_generator.generate_batch_sync(field, count)?;
+                let dist_lock = self.distributions.read().unwrap();
+                let floats = if let Some(dist) = dist_lock.get(&field.name) {
+                    self.float_generator
+                        .generate_batch_with_distribution(field, count, dist)?
+                } else {
+                    self.float_generator.generate_batch_sync(field, count)?
+                };
                 let values: Vec<DataValue> = {
                     let mut vec = Vec::with_capacity(floats.len());
                     for f in floats {
@@ -334,6 +516,10 @@ impl DataGeneratorPort for DefaultDataGenerator {
     }
 
     async fn generate_row(&self, schema: &DataSchema) -> Result<DataRow> {
+        if self.has_correlations() {
+            return self.generate_row_correlated(schema);
+        }
+
         let ctx = GenerationContext::from_schema(schema);
         let mut row = DataRow::new();
 
@@ -346,6 +532,16 @@ impl DataGeneratorPort for DefaultDataGenerator {
     }
 
     async fn generate_rows(&self, schema: &DataSchema, count: usize) -> Result<Vec<DataRow>> {
+        // When correlations are active, fall back to row-by-row generation
+        // because target values depend on source values within the same row.
+        if self.has_correlations() {
+            let mut rows = Vec::with_capacity(count);
+            for _ in 0..count {
+                rows.push(self.generate_row_correlated(schema)?);
+            }
+            return Ok(rows);
+        }
+
         let field_count = schema.fields.len();
         let mut field_values: Vec<Vec<DataValue>> = Vec::with_capacity(field_count);
 
@@ -355,77 +551,86 @@ impl DataGeneratorPort for DefaultDataGenerator {
         }
 
         let ctx = GenerationContext::from_schema(schema);
-
-        let uuids: Vec<uuid::Uuid> = (0..count)
-            .into_par_iter()
-            .with_min_len(1000)
-            .map(|_| uuid::Uuid::new_v4())
-            .collect();
-
         let now = chrono::Utc::now();
         let use_vec = field_count < 10;
 
-        let rows: Vec<DataRow> = if use_vec {
-            (0..count)
-                .into_par_iter()
-                .with_min_len(1000)
-                .map(|i| {
-                    let mut fields_vec = vec![None; field_count];
-                    match field_count {
-                        1 => {
-                            fields_vec[0] = Some(field_values[0][i].clone());
-                        }
-                        2 => {
-                            fields_vec[0] = Some(field_values[0][i].clone());
-                            fields_vec[1] = Some(field_values[1][i].clone());
-                        }
-                        3 => {
-                            fields_vec[0] = Some(field_values[0][i].clone());
-                            fields_vec[1] = Some(field_values[1][i].clone());
-                            fields_vec[2] = Some(field_values[2][i].clone());
-                        }
-                        4 => {
-                            fields_vec[0] = Some(field_values[0][i].clone());
-                            fields_vec[1] = Some(field_values[1][i].clone());
-                            fields_vec[2] = Some(field_values[2][i].clone());
-                            fields_vec[3] = Some(field_values[3][i].clone());
-                        }
-                        _ => {
-                            for field_idx in 0..field_count {
-                                fields_vec[field_idx] = Some(field_values[field_idx][i].clone());
-                            }
+        // Row assembly closure — works for both parallel and sequential paths.
+        let assemble_row = |i: usize, uuid: uuid::Uuid| -> DataRow {
+            if use_vec {
+                let mut fields_vec = vec![None; field_count];
+                match field_count {
+                    1 => {
+                        fields_vec[0] = Some(field_values[0][i].clone());
+                    }
+                    2 => {
+                        fields_vec[0] = Some(field_values[0][i].clone());
+                        fields_vec[1] = Some(field_values[1][i].clone());
+                    }
+                    3 => {
+                        fields_vec[0] = Some(field_values[0][i].clone());
+                        fields_vec[1] = Some(field_values[1][i].clone());
+                        fields_vec[2] = Some(field_values[2][i].clone());
+                    }
+                    4 => {
+                        fields_vec[0] = Some(field_values[0][i].clone());
+                        fields_vec[1] = Some(field_values[1][i].clone());
+                        fields_vec[2] = Some(field_values[2][i].clone());
+                        fields_vec[3] = Some(field_values[3][i].clone());
+                    }
+                    _ => {
+                        for field_idx in 0..field_count {
+                            fields_vec[field_idx] = Some(field_values[field_idx][i].clone());
                         }
                     }
+                }
+                DataRow {
+                    id: uuid,
+                    fields: Fields::Small(fields_vec),
+                    sequence: i as u64,
+                    generated_at: now,
+                }
+            } else {
+                let mut fields = HashMap::with_capacity(field_count);
+                for (field_idx, field_name) in ctx.field_names.iter().enumerate() {
+                    fields.insert(
+                        field_name.clone(),
+                        Arc::new(field_values[field_idx][i].clone()),
+                    );
+                }
+                DataRow {
+                    id: uuid,
+                    fields: Fields::Large(fields),
+                    sequence: i as u64,
+                    generated_at: now,
+                }
+            }
+        };
 
-                    DataRow {
-                        id: uuids[i],
-                        fields: Fields::Small(fields_vec),
-                        sequence: i as u64,
-                        generated_at: now,
-                    }
-                })
-                .collect()
+        let rows: Vec<DataRow> = if self.parallel {
+            // Parallel path — use custom pool if configured, otherwise rayon global pool.
+            let parallel_work = || {
+                let uuids: Vec<uuid::Uuid> = (0..count)
+                    .into_par_iter()
+                    .with_min_len(1000)
+                    .map(|_| uuid::Uuid::new_v4())
+                    .collect();
+
+                (0..count)
+                    .into_par_iter()
+                    .with_min_len(1000)
+                    .map(|i| assemble_row(i, uuids[i]))
+                    .collect()
+            };
+
+            if let Some(pool) = &self.thread_pool {
+                pool.install(parallel_work)
+            } else {
+                parallel_work()
+            }
         } else {
-            (0..count)
-                .into_par_iter()
-                .with_min_len(1000)
-                .map(|i| {
-                    let mut fields = HashMap::with_capacity(field_count);
-                    for (field_idx, field_name) in ctx.field_names.iter().enumerate() {
-                        fields.insert(
-                            field_name.clone(),
-                            Arc::new(field_values[field_idx][i].clone()),
-                        );
-                    }
-
-                    DataRow {
-                        id: uuids[i],
-                        fields: Fields::Large(fields),
-                        sequence: i as u64,
-                        generated_at: now,
-                    }
-                })
-                .collect()
+            // Sequential path — no rayon, single-threaded row assembly.
+            let uuids: Vec<uuid::Uuid> = (0..count).map(|_| uuid::Uuid::new_v4()).collect();
+            (0..count).map(|i| assemble_row(i, uuids[i])).collect()
         };
 
         Ok(rows)
@@ -441,21 +646,55 @@ impl DataGeneratorPort for DefaultDataGenerator {
         let batch_size = batch_size.max(1);
         let remaining = count;
 
-        // We need to create an Arc of self to share across async blocks
-        // Since DefaultDataGenerator fields are all Send + Sync, we clone the relevant state
+        // Clone all state needed by the stream closure
         let string_gen = self.string_generator.clone();
         let int_gen = self.integer_generator.clone();
         let float_gen = self.float_generator.clone();
         let bool_gen = self.boolean_generator.clone();
         let dt_gen = self.datetime_generator.clone();
         let uuid_gen = self.uuid_generator.clone();
+        let ref_resolver = self.reference_resolver.clone();
+        let dists = self.distributions.clone();
+        let corrs = self.correlations.clone();
+        let seed = self.seed;
+        let parallel = self.parallel;
+        let thread_pool = self.thread_pool.clone();
 
         let stream = futures::stream::unfold(
             (
-                0usize, remaining, schema, string_gen, int_gen, float_gen, bool_gen, dt_gen,
+                0usize,
+                remaining,
+                schema,
+                string_gen,
+                int_gen,
+                float_gen,
+                bool_gen,
+                dt_gen,
                 uuid_gen,
+                ref_resolver,
+                dists,
+                corrs,
+                seed,
+                parallel,
+                thread_pool,
             ),
-            move |(generated, remaining, schema, sg, ig, fg, bg, dg, ug)| async move {
+            move |(
+                generated,
+                remaining,
+                schema,
+                sg,
+                ig,
+                fg,
+                bg,
+                dg,
+                ug,
+                rr,
+                ds,
+                cr,
+                sd,
+                par,
+                tp,
+            )| async move {
                 if generated >= remaining {
                     return None;
                 }
@@ -468,6 +707,12 @@ impl DataGeneratorPort for DefaultDataGenerator {
                     boolean_generator: bg.clone(),
                     datetime_generator: dg.clone(),
                     uuid_generator: ug.clone(),
+                    reference_resolver: rr.clone(),
+                    distributions: ds.clone(),
+                    correlations: cr.clone(),
+                    seed: sd,
+                    parallel: par,
+                    thread_pool: tp.clone(),
                 };
 
                 let result = generator.generate_rows(&schema, this_batch).await;
@@ -483,6 +728,12 @@ impl DataGeneratorPort for DefaultDataGenerator {
                         bg,
                         dg,
                         ug,
+                        rr,
+                        ds,
+                        cr,
+                        sd,
+                        par,
+                        tp,
                     ),
                 ))
             },
@@ -715,5 +966,506 @@ mod tests {
                 _ => panic!("Expected String value"),
             }
         }
+    }
+
+    #[tokio::test]
+    async fn test_generate_integer_with_normal_distribution() {
+        let generator = DefaultDataGenerator::with_seed(Some(42));
+
+        // Set a normal distribution centered at 500 with small std_dev
+        let mut distributions = HashMap::new();
+        distributions.insert(
+            "score".to_string(),
+            Distribution::Normal {
+                mean: 500.0,
+                std_dev: 50.0,
+            },
+        );
+        generator.set_distributions(distributions);
+
+        let field = FieldDefinition {
+            name: "score".to_string(),
+            field_type: FieldType::Integer {
+                min: Some(0),
+                max: Some(1000),
+            },
+            constraints: vec![],
+            required: true,
+            default: None,
+            description: None,
+        };
+
+        let values = generator.generate_values(&field, 1000).await.unwrap();
+        assert_eq!(values.len(), 1000);
+
+        // All values should be in range
+        let integers: Vec<i64> = values
+            .iter()
+            .map(|v| match v {
+                DataValue::Integer(i) => *i,
+                _ => panic!("Expected Integer"),
+            })
+            .collect();
+        assert!(integers.iter().all(|&v| (0..=1000).contains(&v)));
+
+        // Mean should be near 500 (within ~50 for 1000 samples)
+        let mean = integers.iter().sum::<i64>() as f64 / integers.len() as f64;
+        assert!(
+            (mean - 500.0).abs() < 50.0,
+            "Mean {} should be near 500",
+            mean
+        );
+    }
+
+    #[tokio::test]
+    async fn test_generate_float_with_normal_distribution() {
+        let generator = DefaultDataGenerator::with_seed(Some(42));
+
+        let mut distributions = HashMap::new();
+        distributions.insert(
+            "temperature".to_string(),
+            Distribution::Normal {
+                mean: 37.0,
+                std_dev: 0.5,
+            },
+        );
+        generator.set_distributions(distributions);
+
+        let field = FieldDefinition {
+            name: "temperature".to_string(),
+            field_type: FieldType::Float {
+                min: Some(35.0),
+                max: Some(42.0),
+                precision: Some(1),
+            },
+            constraints: vec![],
+            required: true,
+            default: None,
+            description: None,
+        };
+
+        let values = generator.generate_values(&field, 1000).await.unwrap();
+        assert_eq!(values.len(), 1000);
+
+        let floats: Vec<f64> = values
+            .iter()
+            .map(|v| match v {
+                DataValue::Float(f) => *f,
+                _ => panic!("Expected Float"),
+            })
+            .collect();
+
+        // All values clamped to [35.0, 42.0]
+        assert!(floats.iter().all(|&v| (35.0..=42.0).contains(&v)));
+
+        // Mean should be near 37.0
+        let mean = floats.iter().sum::<f64>() / floats.len() as f64;
+        assert!(
+            (mean - 37.0).abs() < 1.0,
+            "Mean {} should be near 37.0",
+            mean
+        );
+
+        // Precision should be 1 decimal place
+        for &v in &floats {
+            let rounded = (v * 10.0).round() / 10.0;
+            assert!(
+                (v - rounded).abs() < f64::EPSILON,
+                "Precision violated: {}",
+                v
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_generate_single_value_with_distribution() {
+        let generator = DefaultDataGenerator::with_seed(Some(42));
+
+        let mut distributions = HashMap::new();
+        distributions.insert(
+            "amount".to_string(),
+            Distribution::Normal {
+                mean: 100.0,
+                std_dev: 10.0,
+            },
+        );
+        generator.set_distributions(distributions);
+
+        let field = FieldDefinition {
+            name: "amount".to_string(),
+            field_type: FieldType::Float {
+                min: Some(0.0),
+                max: Some(500.0),
+                precision: Some(2),
+            },
+            constraints: vec![],
+            required: true,
+            default: None,
+            description: None,
+        };
+
+        // Single value generation should also respect distribution
+        let value = generator.generate_value(&field).await.unwrap();
+        match value {
+            DataValue::Float(f) => {
+                assert!((0.0..=500.0).contains(&f));
+            }
+            _ => panic!("Expected Float"),
+        }
+    }
+
+    #[tokio::test]
+    async fn test_distribution_cleared_between_schemas() {
+        let generator = DefaultDataGenerator::with_seed(Some(42));
+
+        // Set distribution
+        let mut distributions = HashMap::new();
+        distributions.insert(
+            "val".to_string(),
+            Distribution::Normal {
+                mean: 50.0,
+                std_dev: 5.0,
+            },
+        );
+        generator.set_distributions(distributions);
+
+        // Clear distributions (simulates switching to a schema without distributions)
+        generator.set_distributions(HashMap::new());
+
+        let field = FieldDefinition {
+            name: "val".to_string(),
+            field_type: FieldType::Integer {
+                min: Some(0),
+                max: Some(100),
+            },
+            constraints: vec![],
+            required: true,
+            default: None,
+            description: None,
+        };
+
+        // Should use uniform distribution now — values should spread across full range
+        let values = generator.generate_values(&field, 500).await.unwrap();
+        let integers: Vec<i64> = values
+            .iter()
+            .map(|v| match v {
+                DataValue::Integer(i) => *i,
+                _ => panic!("Expected Integer"),
+            })
+            .collect();
+
+        // With uniform [0,100] over 500 samples, expect max > 80 and min < 20
+        let max_val = *integers.iter().max().unwrap();
+        let min_val = *integers.iter().min().unwrap();
+        assert!(max_val > 80, "Max {} too low for uniform", max_val);
+        assert!(min_val < 20, "Min {} too high for uniform", min_val);
+    }
+
+    #[tokio::test]
+    async fn test_generate_rows_with_distribution() {
+        let generator = DefaultDataGenerator::with_seed(Some(42));
+
+        let mut distributions = HashMap::new();
+        distributions.insert(
+            "age".to_string(),
+            Distribution::Normal {
+                mean: 35.0,
+                std_dev: 10.0,
+            },
+        );
+        generator.set_distributions(distributions);
+
+        let schema = DataSchemaBuilder::new("people".to_string(), "1.0".to_string())
+            .add_field(
+                FieldDefinitionBuilder::new(
+                    "name".to_string(),
+                    FieldType::String {
+                        min_length: Some(3),
+                        max_length: Some(10),
+                        pattern: None,
+                    },
+                )
+                .required(true)
+                .build(),
+            )
+            .add_field(
+                FieldDefinitionBuilder::new(
+                    "age".to_string(),
+                    FieldType::Integer {
+                        min: Some(18),
+                        max: Some(80),
+                    },
+                )
+                .required(true)
+                .build(),
+            )
+            .build()
+            .unwrap();
+
+        let rows = generator.generate_rows(&schema, 500).await.unwrap();
+        assert_eq!(rows.len(), 500);
+
+        // Extract ages and verify distribution shape
+        let ctx = GenerationContext::from_schema(&schema);
+        let ages: Vec<i64> = rows
+            .iter()
+            .filter_map(|row| match row.get_field_value("age", Some(&ctx)) {
+                Some(DataValue::Integer(i)) => Some(*i),
+                _ => None,
+            })
+            .collect();
+
+        assert_eq!(ages.len(), 500);
+        assert!(ages.iter().all(|&a| (18..=80).contains(&a)));
+
+        // Mean should be near 35
+        let mean = ages.iter().sum::<i64>() as f64 / ages.len() as f64;
+        assert!(
+            (mean - 35.0).abs() < 5.0,
+            "Mean age {} should be near 35",
+            mean
+        );
+    }
+
+    #[tokio::test]
+    async fn test_linear_correlation_produces_correlated_output() {
+        use synthetic_data_core::domain::distributions::{CorrelationType, FieldCorrelation};
+
+        let generator = DefaultDataGenerator::with_seed(Some(42));
+
+        // Set up: x is integer [0, 100], y = 2.0 * x + noise(0.0)
+        let correlations = vec![FieldCorrelation {
+            source_field: "x".to_string(),
+            target_field: "y".to_string(),
+            correlation_type: CorrelationType::Linear {
+                coefficient: 2.0,
+                noise: 0.0,
+            },
+        }];
+        generator.set_correlations(correlations);
+
+        let schema = DataSchemaBuilder::new("corr_test".to_string(), "1.0".to_string())
+            .add_field(
+                FieldDefinitionBuilder::new(
+                    "x".to_string(),
+                    FieldType::Integer {
+                        min: Some(0),
+                        max: Some(100),
+                    },
+                )
+                .required(true)
+                .build(),
+            )
+            .add_field(
+                FieldDefinitionBuilder::new(
+                    "y".to_string(),
+                    FieldType::Float {
+                        min: None,
+                        max: None,
+                        precision: None,
+                    },
+                )
+                .required(true)
+                .build(),
+            )
+            .build()
+            .unwrap();
+
+        let rows = generator.generate_rows(&schema, 100).await.unwrap();
+        assert_eq!(rows.len(), 100);
+
+        let ctx = GenerationContext::from_schema(&schema);
+        for row in &rows {
+            let x = match row.get_field_value("x", Some(&ctx)) {
+                Some(DataValue::Integer(i)) => *i as f64,
+                other => panic!("Expected Integer for x, got {:?}", other),
+            };
+            let y = match row.get_field_value("y", Some(&ctx)) {
+                Some(DataValue::Float(f)) => *f,
+                other => panic!("Expected Float for y, got {:?}", other),
+            };
+            // With zero noise, y should be exactly 2.0 * x
+            assert!(
+                (y - 2.0 * x).abs() < 0.01,
+                "y={} should be 2*x={} for x={}",
+                y,
+                2.0 * x,
+                x
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_derived_correlation_expression() {
+        use synthetic_data_core::domain::distributions::{CorrelationType, FieldCorrelation};
+
+        let generator = DefaultDataGenerator::with_seed(Some(99));
+
+        // price_with_tax = price * 1.1
+        let correlations = vec![FieldCorrelation {
+            source_field: "price".to_string(),
+            target_field: "price_with_tax".to_string(),
+            correlation_type: CorrelationType::Derived {
+                expression: "source * 1.1".to_string(),
+            },
+        }];
+        generator.set_correlations(correlations);
+
+        let schema = DataSchemaBuilder::new("invoice".to_string(), "1.0".to_string())
+            .add_field(
+                FieldDefinitionBuilder::new(
+                    "price".to_string(),
+                    FieldType::Float {
+                        min: Some(10.0),
+                        max: Some(500.0),
+                        precision: Some(2),
+                    },
+                )
+                .required(true)
+                .build(),
+            )
+            .add_field(
+                FieldDefinitionBuilder::new(
+                    "price_with_tax".to_string(),
+                    FieldType::Float {
+                        min: None,
+                        max: None,
+                        precision: None,
+                    },
+                )
+                .required(true)
+                .build(),
+            )
+            .build()
+            .unwrap();
+
+        let rows = generator.generate_rows(&schema, 50).await.unwrap();
+        let ctx = GenerationContext::from_schema(&schema);
+
+        for row in &rows {
+            let price = match row.get_field_value("price", Some(&ctx)) {
+                Some(DataValue::Float(f)) => *f,
+                other => panic!("Expected Float for price, got {:?}", other),
+            };
+            let taxed = match row.get_field_value("price_with_tax", Some(&ctx)) {
+                Some(DataValue::Float(f)) => *f,
+                other => panic!("Expected Float for price_with_tax, got {:?}", other),
+            };
+            assert!(
+                (taxed - price * 1.1).abs() < 0.01,
+                "price_with_tax={} should be price*1.1={}",
+                taxed,
+                price * 1.1
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_categorical_correlation() {
+        use synthetic_data_core::domain::distributions::{CorrelationType, FieldCorrelation};
+
+        let generator = DefaultDataGenerator::with_seed(Some(77));
+
+        // category (enum: "food", "tech") -> amount (weighted values)
+        let mut mapping = std::collections::HashMap::new();
+        mapping.insert(
+            DataValue::String("food".to_string()),
+            vec![(DataValue::Float(25.0), 1.0)],
+        );
+        mapping.insert(
+            DataValue::String("tech".to_string()),
+            vec![(DataValue::Float(999.0), 1.0)],
+        );
+
+        let correlations = vec![FieldCorrelation {
+            source_field: "category".to_string(),
+            target_field: "amount".to_string(),
+            correlation_type: CorrelationType::Categorical { mapping },
+        }];
+        generator.set_correlations(correlations);
+
+        let schema = DataSchemaBuilder::new("purchases".to_string(), "1.0".to_string())
+            .add_field(
+                FieldDefinitionBuilder::new(
+                    "category".to_string(),
+                    FieldType::String {
+                        min_length: None,
+                        max_length: None,
+                        pattern: Some(StringPattern::Enum(vec![
+                            "food".to_string(),
+                            "tech".to_string(),
+                        ])),
+                    },
+                )
+                .required(true)
+                .build(),
+            )
+            .add_field(
+                FieldDefinitionBuilder::new(
+                    "amount".to_string(),
+                    FieldType::Float {
+                        min: None,
+                        max: None,
+                        precision: None,
+                    },
+                )
+                .required(true)
+                .build(),
+            )
+            .build()
+            .unwrap();
+
+        let rows = generator.generate_rows(&schema, 50).await.unwrap();
+        let ctx = GenerationContext::from_schema(&schema);
+
+        for row in &rows {
+            let category = match row.get_field_value("category", Some(&ctx)) {
+                Some(DataValue::String(s)) => s.clone(),
+                other => panic!("Expected String for category, got {:?}", other),
+            };
+            let amount = match row.get_field_value("amount", Some(&ctx)) {
+                Some(DataValue::Float(f)) => *f,
+                other => panic!("Expected Float for amount, got {:?}", other),
+            };
+
+            match category.as_str() {
+                "food" => assert!(
+                    (amount - 25.0).abs() < f64::EPSILON,
+                    "food amount should be 25.0, got {}",
+                    amount
+                ),
+                "tech" => assert!(
+                    (amount - 999.0).abs() < f64::EPSILON,
+                    "tech amount should be 999.0, got {}",
+                    amount
+                ),
+                other => panic!("Unexpected category: {}", other),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn test_no_correlations_uses_fast_path() {
+        // Ensure that when no correlations are set, the batch (columnar) fast path is used
+        let generator = DefaultDataGenerator::with_seed(Some(42));
+        assert!(!generator.has_correlations());
+
+        let schema = DataSchemaBuilder::new("fast".to_string(), "1.0".to_string())
+            .add_field(
+                FieldDefinitionBuilder::new(
+                    "val".to_string(),
+                    FieldType::Integer {
+                        min: Some(0),
+                        max: Some(100),
+                    },
+                )
+                .required(true)
+                .build(),
+            )
+            .build()
+            .unwrap();
+
+        let rows = generator.generate_rows(&schema, 1000).await.unwrap();
+        assert_eq!(rows.len(), 1000);
     }
 }

@@ -3,6 +3,7 @@
 //! Generates floating-point values with support for ranges, precision, and distributions.
 
 use super::distribution::DistributionSampler;
+use super::range::effective_f64_range;
 use rand::Rng;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
@@ -41,17 +42,8 @@ impl FloatGenerator {
             } => {
                 let mut rng = self.rng.lock().unwrap();
 
-                let min_val = min.unwrap_or(0.0);
-                let max_val = max.unwrap_or(1_000_000.0);
-
-                if min_val > max_val {
-                    return Err(CoreError::Generation {
-                        message: format!(
-                            "Invalid range for field '{}': min ({}) > max ({})",
-                            field.name, min_val, max_val
-                        ),
-                    });
-                }
+                let (min_val, max_val) =
+                    effective_f64_range(*min, *max, &field.constraints, &field.name)?;
 
                 let value = rng.random_range(min_val..=max_val);
 
@@ -82,8 +74,8 @@ impl FloatGenerator {
                 max,
                 precision,
             } => {
-                let min_val = min.unwrap_or(0.0);
-                let max_val = max.unwrap_or(1_000_000.0);
+                let (min_val, max_val) =
+                    effective_f64_range(*min, *max, &field.constraints, &field.name)?;
                 let value = self.distribution_sampler.sample_f64(dist)?;
                 let clamped = value.clamp(min_val, max_val);
                 if let Some(prec) = precision {
@@ -107,17 +99,8 @@ impl FloatGenerator {
                 max,
                 precision,
             } => {
-                let min_val = min.unwrap_or(0.0);
-                let max_val = max.unwrap_or(1_000_000.0);
-
-                if min_val > max_val {
-                    return Err(CoreError::Generation {
-                        message: format!(
-                            "Invalid range for field '{}': min ({}) > max ({})",
-                            field.name, min_val, max_val
-                        ),
-                    });
-                }
+                let (min_val, max_val) =
+                    effective_f64_range(*min, *max, &field.constraints, &field.name)?;
 
                 let multiplier = precision.map(|p| 10_f64.powi(p as i32));
 
@@ -155,8 +138,8 @@ impl FloatGenerator {
                 max,
                 precision,
             } => {
-                let min_val = min.unwrap_or(0.0);
-                let max_val = max.unwrap_or(1_000_000.0);
+                let (min_val, max_val) =
+                    effective_f64_range(*min, *max, &field.constraints, &field.name)?;
                 let multiplier = precision.map(|p| 10_f64.powi(p as i32));
 
                 let raw_values = self.distribution_sampler.sample_f64_batch(dist, count)?;
@@ -205,5 +188,65 @@ mod tests {
         // Check precision (2 decimal places)
         let rounded = (value * 100.0).round() / 100.0;
         assert_eq!(value, rounded);
+    }
+
+    /// P0 regression: constraint Range must narrow float generation range.
+    #[test]
+    fn test_constraint_range_enforced_on_generate() {
+        let gen = FloatGenerator::new(Some(42));
+        let field = FieldDefinition {
+            name: "temperature".to_string(),
+            field_type: FieldType::Float {
+                min: None,
+                max: None,
+                precision: Some(1),
+            },
+            constraints: vec![FieldConstraint::Range {
+                min: Some(36.0),
+                max: Some(42.0),
+            }],
+            required: true,
+            default: None,
+            description: None,
+        };
+
+        for _ in 0..500 {
+            let value = gen.generate(&field).unwrap();
+            assert!(
+                (36.0..=42.0).contains(&value),
+                "Generated {} which is outside constraint range 36.0..=42.0",
+                value
+            );
+        }
+    }
+
+    /// P0 regression: constraint Range must narrow float batch generation.
+    #[test]
+    fn test_constraint_range_enforced_on_batch() {
+        let gen = FloatGenerator::new(Some(42));
+        let field = FieldDefinition {
+            name: "rate".to_string(),
+            field_type: FieldType::Float {
+                min: Some(0.0),
+                max: Some(100.0),
+                precision: Some(2),
+            },
+            constraints: vec![FieldConstraint::Range {
+                min: Some(1.5),
+                max: Some(5.5),
+            }],
+            required: true,
+            default: None,
+            description: None,
+        };
+
+        let values = gen.generate_batch_sync(&field, 1000).unwrap();
+        for v in &values {
+            assert!(
+                (1.5..=5.5).contains(v),
+                "Generated {} which is outside constraint range 1.5..=5.5",
+                v
+            );
+        }
     }
 }

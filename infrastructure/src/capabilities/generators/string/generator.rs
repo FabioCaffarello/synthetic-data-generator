@@ -881,6 +881,7 @@ impl StringGenerator {
                         None => {
                             // Use index + system time for non-deterministic per-thread RNG
                             use std::time::{SystemTime, UNIX_EPOCH};
+                            // SAFETY: SystemTime::now() is always >= UNIX_EPOCH.
                             let time_seed = SystemTime::now()
                                 .duration_since(UNIX_EPOCH)
                                 .unwrap()
@@ -1009,6 +1010,7 @@ impl StringGenerator {
                         Some(s) => s.wrapping_add(i as u64),
                         None => {
                             use std::time::{SystemTime, UNIX_EPOCH};
+                            // SAFETY: SystemTime::now() is always >= UNIX_EPOCH.
                             let time_seed = SystemTime::now()
                                 .duration_since(UNIX_EPOCH)
                                 .unwrap()
@@ -1241,6 +1243,7 @@ impl StringGenerator {
                         Some(s) => s.wrapping_add(i as u64),
                         None => {
                             use std::time::{SystemTime, UNIX_EPOCH};
+                            // SAFETY: SystemTime::now() is always >= UNIX_EPOCH.
                             let time_seed = SystemTime::now()
                                 .duration_since(UNIX_EPOCH)
                                 .unwrap()

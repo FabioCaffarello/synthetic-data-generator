@@ -1,138 +1,110 @@
-//! Stream command - generate data and send to a streaming sink (Kafka)
+//! Stream command - generate data and deliver to Kafka via application layer
+//!
+//! Resolves Kafka settings from YAML config, applies CLI overrides, and
+//! delegates to `ServiceContainer::stream_to_kafka()` for the canonical pipeline.
 
 use anyhow::Result;
 use clap::Args;
-use futures::StreamExt;
-use std::sync::Arc;
 use tracing::info;
 
-use synthetic_data_core::ports::*;
-use synthetic_data_infrastructure::capabilities::generators::DefaultDataGenerator;
-use synthetic_data_infrastructure::config::yaml::{
-    convert_config_to_schema, parse_from_file, validate_config,
-};
+use synthetic_data_application::{KafkaDeliveryConfig, ServiceContainer};
 
-/// Generate data and stream to an external sink
+/// Generate data and stream to an external sink (Kafka)
 #[derive(Args)]
 pub struct StreamCommand {
     /// Configuration file path (YAML)
     #[arg(short, long)]
     pub config: std::path::PathBuf,
 
-    /// Streaming sink type
-    #[arg(long, default_value = "kafka")]
-    pub sink: String,
+    /// Kafka bootstrap servers (overrides YAML integration.kafka.bootstrap_servers)
+    #[arg(long)]
+    pub bootstrap_servers: Option<String>,
 
-    /// Kafka bootstrap servers
-    #[arg(long, default_value = "localhost:9092")]
-    pub bootstrap_servers: String,
-
-    /// Kafka topic
-    #[arg(short, long, default_value = "syngen-data")]
-    pub topic: String,
+    /// Kafka topic (overrides YAML integration.kafka.topic)
+    #[arg(short, long)]
+    pub topic: Option<String>,
 
     /// Override row count from config
     #[arg(long)]
     pub row_count: Option<usize>,
 
-    /// Batch size for streaming
-    #[arg(short, long, default_value_t = 100)]
-    pub batch_size: usize,
+    /// Batch size for streaming (overrides YAML generation.batch_size)
+    #[arg(short, long)]
+    pub batch_size: Option<usize>,
 }
 
 impl StreamCommand {
     pub async fn execute(&self) -> Result<()> {
-        info!("Starting syngen stream to {} sink", self.sink);
+        // Build ServiceContainer — loads config, builds registry + transforms
+        let container = ServiceContainer::from_yaml(&self.config)
+            .map_err(|e| anyhow::anyhow!("Failed to load config: {}", e))?;
 
-        match self.sink.as_str() {
-            "kafka" => self.stream_to_kafka().await,
-            other => {
-                anyhow::bail!("Unsupported sink: {}. Supported: kafka", other);
-            }
+        // Resolve Kafka delivery config: YAML first, CLI overrides on top
+        let mut delivery_config = self.resolve_delivery_config(container.config());
+
+        // Apply CLI overrides
+        if let Some(ref servers) = self.bootstrap_servers {
+            delivery_config.bootstrap_servers = servers.clone();
         }
-    }
+        if let Some(ref topic) = self.topic {
+            delivery_config.topic = topic.clone();
+        }
 
-    async fn stream_to_kafka(&self) -> Result<()> {
         info!(
-            "Connecting to Kafka at {} topic={}",
-            self.bootstrap_servers, self.topic
+            bootstrap_servers = %delivery_config.bootstrap_servers,
+            topic = %delivery_config.topic,
+            partition_strategy = ?delivery_config.partition_strategy,
+            acks = %delivery_config.acks,
+            "Starting Kafka delivery"
         );
 
-        // Load and validate config
-        let config = parse_from_file(&self.config)?;
-        validate_config(&config)?;
+        // Resolve batch size: CLI override > YAML generation.batch_size > default 1000
+        let batch_size = self
+            .batch_size
+            .unwrap_or_else(|| container.config().generation.batch_size.unwrap_or(1000));
 
-        let row_count = self.row_count.unwrap_or(config.generation.row_count);
-        let seed = config.generation.seed;
+        info!(batch_size, "Resolved streaming batch size");
 
-        // Build schema from first schema config
-        let schema_config = config
-            .schemas
-            .first()
-            .ok_or_else(|| anyhow::anyhow!("No schemas defined in config"))?;
-        let schema = convert_config_to_schema(schema_config)?;
-
-        // Create generator
-        let generator = Arc::new(DefaultDataGenerator::with_seed(seed));
-
-        // Create Kafka sink
-        let kafka_sink =
-            synthetic_data_kafka::KafkaSink::from_bootstrap(&self.bootstrap_servers, &self.topic)
-                .map_err(|e| anyhow::anyhow!("Failed to create Kafka sink: {}", e))?;
-
-        // Start session
-        let stream_config = StreamConfig {
-            schema: schema.clone(),
-            rate_limit: None,
-            batch_size: self.batch_size,
-            format: StreamFormat::Json,
-            backpressure: BackpressureStrategy::Block,
-        };
-
-        let session = kafka_sink
-            .start_session(stream_config)
+        let results = container
+            .stream_to_kafka(&delivery_config, self.row_count, batch_size)
             .await
-            .map_err(|e| anyhow::anyhow!("Failed to start Kafka session: {}", e))?;
-        info!("Kafka session started: {}", session.id);
+            .map_err(|e| anyhow::anyhow!("Kafka streaming failed: {}", e))?;
 
-        // Generate and stream
-        let mut row_stream = generator
-            .generate_rows_stream(&schema, row_count, self.batch_size)
-            .await
-            .map_err(|e| anyhow::anyhow!("Failed to create row stream: {}", e))?;
-
-        let mut total_sent = 0usize;
-        let mut total_dropped = 0usize;
-
-        while let Some(batch_result) = row_stream.next().await {
-            let batch =
-                batch_result.map_err(|e| anyhow::anyhow!("Failed to generate batch: {}", e))?;
-            let batch_len = batch.len();
-
-            let result = kafka_sink
-                .send_batch(session.id, batch, &schema)
-                .await
-                .map_err(|e| anyhow::anyhow!("Failed to send batch: {}", e))?;
-            total_sent += result.rows_sent;
-            total_dropped += result.rows_dropped;
-
-            info!(
-                "Sent batch: {} rows ({} dropped) in {}ms",
-                batch_len, result.rows_dropped, result.latency_ms
+        for r in &results {
+            println!(
+                "Schema '{}': {} rows sent, {} dropped, {}ms",
+                r.schema_name, r.rows_sent, r.rows_dropped, r.duration_ms
             );
         }
 
-        // End session
-        let summary = kafka_sink
-            .end_session(session.id)
-            .await
-            .map_err(|e| anyhow::anyhow!("Failed to end Kafka session: {}", e))?;
+        // Print performance metrics
+        if let Ok(stats) = container.performance_stats().await {
+            println!(
+                "\nPerformance: {} rows total, {:.4} ms/row avg",
+                stats.total_rows_generated, stats.avg_generation_time_per_row_ms
+            );
+        }
 
-        println!(
-            "Stream complete: {} rows sent, {} dropped, {}ms total",
-            total_sent, total_dropped, summary.duration_ms
-        );
+        // Push metrics to Pushgateway (best-effort, requires PUSHGATEWAY_URL env var)
+        let scenario = container
+            .config()
+            .metadata
+            .as_ref()
+            .and_then(|m| m.name.clone())
+            .unwrap_or_else(|| "unknown".to_string());
+        super::push_metrics_to_gateway(container.metrics(), "stream", &scenario);
 
         Ok(())
+    }
+
+    /// Build `KafkaDeliveryConfig` from YAML config, falling back to defaults.
+    fn resolve_delivery_config(
+        &self,
+        config: &synthetic_data_core::config::GenerationConfig,
+    ) -> KafkaDeliveryConfig {
+        match config.integration.as_ref().and_then(|i| i.kafka.as_ref()) {
+            Some(kafka_yaml) => KafkaDeliveryConfig::from_yaml_config(kafka_yaml),
+            None => KafkaDeliveryConfig::default(),
+        }
     }
 }

@@ -99,7 +99,7 @@ impl AvroExporter {
             DataValue::Float(f) => AvroValue::Double(*f),
             DataValue::Boolean(b) => AvroValue::Boolean(*b),
             DataValue::DateTime(dt) => AvroValue::Long(dt.timestamp_millis()),
-            DataValue::Uuid(u) => AvroValue::String(u.to_string()),
+            DataValue::Uuid(u) => AvroValue::Uuid(*u),
             DataValue::Null => AvroValue::Null,
             DataValue::Json(v) => AvroValue::String(serde_json::to_string(v).unwrap_or_default()),
             DataValue::Array(arr) => {
@@ -157,7 +157,7 @@ impl DataExporterPort for AvroExporter {
                     if field_def.required {
                         record.put(&field_def.name, avro_value);
                     } else {
-                        record.put(&field_def.name, AvroValue::Union(0, Box::new(avro_value)));
+                        record.put(&field_def.name, AvroValue::Union(1, Box::new(avro_value)));
                     }
                 } else if !field_def.required {
                     record.put(&field_def.name, AvroValue::Null);

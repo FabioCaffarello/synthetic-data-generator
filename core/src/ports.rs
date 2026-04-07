@@ -92,7 +92,11 @@ pub trait DataGeneratorPort: Send + Sync {
     ) -> Result<Pin<Box<dyn Stream<Item = Result<Vec<DataRow>>> + Send>>>;
 }
 
-/// Data validation port - validates data against schemas and business rules
+/// Data validation port - validates data against schemas and business rules.
+///
+/// **\[NOT IMPLEMENTED\]** No adapter implements this trait. The `ValidationConfig` YAML
+/// section is parsed but has no effect. Field-level validation exists in
+/// `FieldConstraint::validate()` but is separate from this port.
 #[async_trait]
 pub trait DataValidatorPort: Send + Sync {
     /// Validate a single value against field definition
@@ -259,10 +263,41 @@ pub struct StreamSessionSummary {
     pub duration_ms: u64,
 }
 
-/// Repository port for persisting schemas and datasets
+/// Object storage port - abstracts reading/writing to any storage backend
 ///
-/// This trait defines the interface for data persistence.
-/// Implementations can use various storage backends (memory, file system, database, etc.).
+/// Implementations provide access to local filesystem, S3/MinIO, GCS, etc.
+/// This separates "what format" (exporter) from "where it goes" (storage).
+#[async_trait]
+pub trait ObjectStoragePort: Send + Sync {
+    /// Write data to the given path
+    async fn put(&self, path: &str, data: Vec<u8>) -> Result<StoragePutResult>;
+
+    /// Read data from the given path
+    async fn get(&self, path: &str) -> Result<Vec<u8>>;
+
+    /// Check if a path exists
+    async fn exists(&self, path: &str) -> Result<bool>;
+
+    /// Delete the object at the given path
+    async fn delete(&self, path: &str) -> Result<()>;
+
+    /// Return the storage scheme (e.g., "file", "s3")
+    fn scheme(&self) -> &str;
+}
+
+/// Result of a storage put operation
+#[derive(Debug, Clone)]
+pub struct StoragePutResult {
+    /// Final path where data was written
+    pub path: String,
+    /// Size in bytes
+    pub size_bytes: u64,
+}
+
+/// Repository port for persisting schemas and datasets.
+///
+/// **\[NOT IMPLEMENTED\]** No adapter implements this trait. Generated data flows
+/// directly from generator to exporter without intermediate persistence.
 ///
 /// # Thread Safety
 ///
@@ -291,7 +326,10 @@ pub trait RepositoryPort: Send + Sync {
     ) -> Result<Vec<DataRow>>;
 }
 
-/// Configuration port for loading settings and parameters
+/// Configuration port for loading settings and parameters.
+///
+/// **\[NOT IMPLEMENTED\]** Config loading is done directly via `parse_from_file()`
+/// in `ServiceContainer`, bypassing this port entirely.
 pub trait ConfigurationPort: Send + Sync {
     /// Load configuration from various sources
     fn load_config(&self) -> Result<GenerationConfig>;
@@ -303,7 +341,10 @@ pub trait ConfigurationPort: Send + Sync {
     fn default_config(&self) -> GenerationConfig;
 }
 
-/// Metrics and monitoring port
+/// Metrics and monitoring port.
+///
+/// `PrometheusMetrics` implements this trait and is wired into
+/// `ServiceContainer` to collect generation and export statistics.
 #[async_trait]
 pub trait MetricsPort: Send + Sync {
     /// Record generation metrics

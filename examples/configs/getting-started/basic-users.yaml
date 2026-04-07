@@ -1,0 +1,55 @@
+## Onboarding: quickest path to generated data.
+## Run: syngen generate -c examples/configs/getting-started/basic-users.yaml
+## Expect: output/users.json (100 rows) + output/users.schema.json
+version: "1.0"
+metadata:
+  name: "basic-users"
+  description: "Onboarding example — field types, constraints, JSON export"
+  tags: ["onboarding", "constraints"]
+
+generation:
+  seed: 42
+  row_count: 100
+  batch_size: 100
+  parallelism:
+    enabled: true
+
+schemas:
+  - name: "users"
+    fields:
+      - name: "id"
+        type: "uuid"
+        required: true
+        constraints:
+          - "unique"
+
+      - name: "email"
+        type: "string"
+        pattern: "email"
+        required: true
+        constraints:
+          - "unique"
+
+      - name: "age"
+        type: "integer"
+        required: true
+        constraints:
+          - range:
+              min: 18
+              max: 80
+
+      - name: "active"
+        type: "boolean"
+        required: true
+
+      - name: "created_at"
+        type: "date_time"
+        required: true
+
+export:
+  format: "json"
+  output:
+    path: "output/{schema_name}.json"
+  json_schema:
+    enabled: true
+    output_path: "output/{schema_name}.schema.json"

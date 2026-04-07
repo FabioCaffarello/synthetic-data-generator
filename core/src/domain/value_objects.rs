@@ -183,10 +183,12 @@ pub enum FieldType {
         fields: Vec<ObjectField>,
     },
 
-    /// Reference to another field's value
+    /// Reference to another field's value (intra-row or cross-schema)
     Reference {
         /// Target field name
         field_name: String,
+        /// Source schema name for cross-schema references (None = same row)
+        schema_name: Option<String>,
         /// Optional transformation
         transform: Option<ValueTransform>,
     },
@@ -488,9 +490,11 @@ impl FieldType {
             (FieldType::Json { .. }, DataValue::Json(_)) => true,
             (FieldType::Array { .. }, DataValue::Array(_)) => true,
             (FieldType::Object { .. }, DataValue::Object(_)) => true,
-            // Reference fields accept UUID or String values (FK placeholders)
+            // Reference fields accept any value type from the referenced field
             (FieldType::Reference { .. }, DataValue::Uuid(_)) => true,
             (FieldType::Reference { .. }, DataValue::String(_)) => true,
+            (FieldType::Reference { .. }, DataValue::Integer(_)) => true,
+            (FieldType::Reference { .. }, DataValue::Float(_)) => true,
             (_, DataValue::Null) => true, // Null is compatible with all types
             _ => false,
         }

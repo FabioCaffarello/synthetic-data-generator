@@ -1,96 +1,15 @@
-# Rust build artifacts
-/target/
-**/*.rs.bk
-# Cargo.lock - commented out to include in Docker builds
-
-# IDE files
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-.vim/
-
-# OS files
-.DS_Store
-Thumbs.db
-Desktop.ini
-
-# Git
+target/
+output/
 .git/
-.gitignore
-.gitattributes
-
-# Documentation and README files
-README.md
+.github/
 docs/
 *.md
-!docker/README.md
-
-# CI/CD
-.github/
-.gitlab-ci.yml
-.travis.yml
-.circleci/
-
-# Logs
-*.log
-logs/
-
-# Environment files
-.env*
-!.env.example
-
-# Development tools
-docker/
-.dockerignore
-Dockerfile*
-docker-compose*.yml
-
-# Temporary files
+!README.md
+deploy/observability/
+.claude/
+.context/
 tmp/
 temp/
-.tmp/
-
-# Test artifacts
-/coverage/
-/benches/results/
-.coverage/
-
-# Node modules (if any)
-node_modules/
-
-# Python artifacts (if any)  
-__pycache__/
-*.pyc
-*.pyo
-.pytest_cache/
-
-# Runtime data
-pids/
-*.pid
-*.seed
-*.pid.lock
-
-# Optional npm cache directory
-.npm
-
-# Security and secrets
-*.key
-*.pem
-*.crt
-.secrets/
-
-# Backup files
-*.bak
-*.backup
-*.old
-
-# Compressed files
-*.tar.gz
-*.zip
-*.rar
-
-# Local development overrides
-docker-compose.override.yml
-.env.local
+coverage/
+benches/results/
+perf-docker-results/

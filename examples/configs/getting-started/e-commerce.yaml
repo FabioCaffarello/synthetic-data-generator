@@ -1,0 +1,101 @@
+## Multi-schema with FK references and distributions.
+## Run: syngen generate -c examples/configs/getting-started/e-commerce.yaml
+## Expect: output/users.json (1000), output/products.json (1000), output/orders.json (1000)
+##         orders.user_id values are a subset of users.user_id (FK integrity).
+version: "1.0"
+metadata:
+  name: "e-commerce-dataset"
+  description: "Multi-schema with FK references, distributions, and correlations"
+  tags: ["multi-schema", "foreign-keys", "distributions", "correlations"]
+
+generation:
+  seed: 42
+  row_count: 1000
+  batch_size: 1000
+  parallelism:
+    enabled: true
+
+schemas:
+  - name: "users"
+    fields:
+      - name: "user_id"
+        type: "uuid"
+        required: true
+        constraints: ["unique"]
+
+      - name: "email"
+        type: "string"
+        pattern: "email"
+        required: true
+        constraints: ["unique"]
+
+      - name: "created_at"
+        type: "date_time"
+        required: true
+
+  - name: "products"
+    fields:
+      - name: "product_id"
+        type: "uuid"
+        required: true
+        constraints: ["unique"]
+
+      - name: "name"
+        type: "string"
+        required: true
+
+      - name: "price"
+        type: "float"
+        min: 1.0
+        max: 2000.0
+        precision: 2
+        distribution:
+          type: "lognormal"
+          mean: 3.5
+          std_dev: 1.0
+
+  - name: "orders"
+    dependencies:
+      - schema: "users"
+        relationship: "foreign_key"
+        field: "user_id"
+    fields:
+      - name: "order_id"
+        type: "uuid"
+        required: true
+
+      - name: "user_id"
+        type: "reference"
+        reference:
+          schema: "users"
+          field: "user_id"
+
+      - name: "status"
+        type: "string"
+        pattern:
+          values: ["pending", "shipped", "delivered", "cancelled"]
+
+      - name: "amount"
+        type: "float"
+        min: 1.0
+        max: 5000.0
+        precision: 2
+
+    correlations:
+      - source: "status"
+        target: "amount"
+        correlation_type: "categorical"
+        params:
+          mapping:
+            pending:   { mean: 50.0,  std_dev: 20.0 }
+            shipped:   { mean: 120.0, std_dev: 40.0 }
+            delivered: { mean: 200.0, std_dev: 80.0 }
+            cancelled: { mean: 30.0,  std_dev: 10.0 }
+
+export:
+  format: "json"
+  output:
+    path: "output/{schema_name}.json"
+  json_schema:
+    enabled: true
+    output_path: "output/{schema_name}.schema.json"

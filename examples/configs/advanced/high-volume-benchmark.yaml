@@ -1,0 +1,67 @@
+## High-volume benchmark: 100k rows, parallel, Parquet export.
+## Run: syngen generate -c examples/configs/advanced/high-volume-benchmark.yaml
+## Expect: output/events/ (Parquet, 100000 rows)
+##         Used for performance baselines — compare with docs/PERFORMANCE-BASELINE.md.
+version: "1.0"
+metadata:
+  name: "high-volume-benchmark"
+  description: "100k-row benchmark for throughput and export performance"
+  tags: ["benchmark", "high-volume", "parquet"]
+
+generation:
+  seed: 42
+  row_count: 100000
+  batch_size: 10000
+  parallelism:
+    enabled: true
+
+schemas:
+  - name: "events"
+    fields:
+      - name: "event_id"
+        type: "uuid"
+
+      - name: "user_id"
+        type: "uuid"
+
+      - name: "event_type"
+        type: "string"
+        pattern:
+          values: ["click", "view", "purchase", "signup", "logout"]
+
+      - name: "timestamp"
+        type: "date_time"
+        range:
+          start: "2024-01-01T00:00:00Z"
+          end: "2024-12-31T23:59:59Z"
+
+      - name: "duration_ms"
+        type: "integer"
+        min: 0
+        max: 30000
+        distribution:
+          type: "exponential"
+          lambda: 0.002
+
+      - name: "amount"
+        type: "float"
+        min: 0.0
+        max: 5000.0
+        precision: 2
+        distribution:
+          type: "lognormal"
+          mean: 3.0
+          std_dev: 1.5
+
+      - name: "is_mobile"
+        type: "boolean"
+        true_probability: 0.65
+
+export:
+  format: "parquet"
+  output:
+    path: "output/{schema_name}.parquet"
+    compression: "snappy"
+  json_schema:
+    enabled: true
+    output_path: "output/{schema_name}.schema.json"

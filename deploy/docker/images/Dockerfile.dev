@@ -1,0 +1,28 @@
+# Development Dockerfile for synthetic-data-generator
+FROM rust:1.90-slim
+
+# Install build dependencies (cmake + sasl for rdkafka cmake-build)
+RUN apt-get update && apt-get install -y \
+    pkg-config \
+    libssl-dev \
+    ca-certificates \
+    git \
+    curl \
+    build-essential \
+    cmake \
+    libsasl2-dev \
+    zlib1g-dev \
+    libcurl4-openssl-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install cargo-watch for development
+RUN cargo install cargo-watch
+
+# Set working directory
+WORKDIR /app/workspace
+
+# Create directories for data
+RUN mkdir -p /app/data /app/config /app/output
+
+# Default command (can be overridden)
+CMD ["cargo", "watch", "-x", "check"]

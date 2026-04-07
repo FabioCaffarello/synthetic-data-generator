@@ -1,275 +1,279 @@
-# Synthetic Data Generator
+[![CI](https://github.com/fabio-caffarello/syngen/actions/workflows/ci.yml/badge.svg)](https://github.com/fabio-caffarello/syngen/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![MSRV: 1.75](https://img.shields.io/badge/MSRV-1.75-blue.svg)](https://blog.rust-lang.org/2023/12/28/Rust-1.75.0.html)
 
-High-performance Rust library for generating realistic synthetic data with NUMA-aware memory management and SIMD optimizations.
+# syngen
 
-## 🏗️ Architecture
+High-performance synthetic data generator -- from YAML config to JSON, Parquet, Kafka, and S3 in one binary.
 
-This project follows Clean Architecture + Domain-Driven Design principles:
+## Why syngen?
 
-```sh
-┌─────────────────┐    ┌─────────────────┐
-│   CLI Binary    │    │   Future API    │
-│   (Interface)   │    │   (Interface)   │
-└─────────┬───────┘    └─────────┬───────┘
-          │                      │
-          └──────────┬───────────┘
-                     │
-          ┌─────────────────┐
-          │  Application    │  ← Orchestration, Use Cases
-          │     Layer       │
-          └─────────┬───────┘
-                    │
-          ┌─────────────────┐
-          │   Core Domain   │  ← Business Logic, Entities
-          │     Layer       │
-          └─────────┬───────┘
-                    │
-          ┌─────────────────┐
-          │ Infrastructure  │  ← Generators, NUMA, Config
-          │     Layer       │
-          └─────────────────┘
+- **Configuration-driven, not code-driven** -- declare schemas in YAML, not Python scripts
+- **Statistical distributions and field correlations** -- not just random values
+- **Native streaming (Kafka, WebSocket)** -- not just batch files
+- **Single binary, no runtime** -- Rust performance without Python overhead
+
+## Architecture
+
+Clean Architecture + Domain-Driven Design, organized as a Cargo workspace with 6 crates.
+Full diagrams: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+
+```mermaid
+flowchart LR
+    YAML["YAML Config"] --> PARSE["Parse &<br/>Validate"]
+    PARSE --> SC["ServiceContainer<br/><i>application/</i>"]
+
+    SC --> GEN["Generators<br/><i>distributions, correlations,<br/>FK references</i>"]
+    GEN --> XFORM["Transforms<br/><i>filter, mask</i>"]
+    XFORM --> EXPORT{"Export"}
+
+    EXPORT -->|JSON / CSV / Parquet / Avro| STOR["Local / S3"]
+    EXPORT -->|Kafka| KAFKA["Kafka Topic"]
+    EXPORT -->|WebSocket| WS["WS Client"]
 ```
 
-## 🚀 Quick Start
+```
+cli/             Binary: syngen (generate, validate, schema, init, serve, stream)
+application/     Use-case orchestration (ServiceContainer)
+core/            Domain entities, value objects, ports/interfaces (zero infra deps)
+infrastructure/  Generators, exporters, storage adapters, config parsing
+streaming/       WebSocket server with REST API, session management
+kafka/           Kafka sink producer with pluggable partitioning
+```
+
+Dependency rule: `cli` -> `application` -> `core` <- `infrastructure`
+
+## Quick Start
 
 ### Prerequisites
 
 - Rust 1.75+ with Cargo
 - Make (optional, for convenience commands)
+- Docker + Docker Compose (optional, for local Kafka/MinIO stack)
 
 ### Setup
 
 ```bash
-# Clone repository
 git clone <repository-url>
-cd synthetic_data_generator
+cd synthetic-data-generator
 
-# Setup development environment
-make setup
-
-# Build all crates
-make build
-
-# Run tests
-make test
+make bootstrap   # Create .env, validate prerequisites
+make build       # Build all crates
+make test        # Run full test suite (no infra needed)
 ```
 
-### Usage
+### Generate Data
 
 ```bash
-# Generate data from schema
-./target/debug/syngen --schema examples/user_schema.yaml --count 1000
+# Initialize a config from a template
+syngen init --template e-commerce
 
-# Run with specific generator
-./target/debug/syngen --generator string --pattern "[A-Z]{3}[0-9]{4}"
+# Generate data to local files
+syngen generate --config examples/configs/getting-started/basic-users.yaml --output /tmp/output
+
+# Override row count and seed
+syngen generate --config examples/configs/getting-started/e-commerce.yaml --row-count 5000 --seed 42
+
+# Validate a config without generating
+syngen validate --config examples/configs/getting-started/basic-users.yaml --verbose
+
+# Export JSON Schema from config
+syngen schema --config examples/configs/getting-started/basic-users.yaml --output schema.json
 ```
 
-## 🎯 Performance Targets
-
-- **Throughput**: ≥10,000 strings/ms
-- **Memory Overhead**: <2% for NUMA allocation
-- **Latency**: P99 < 10ms for batch operations
-- **Availability**: 99.9% uptime for long-running generation
-
-## 📚 Crate Organization
-
-### Core (`core/`)
-
-Domain entities, business logic, and application services.
-
-- **Domain**: `Schema`, `Field`, `DataType` entities
-- **Application**: `GeneratorService`, use case implementations
-- **Ports**: Interface traits for external dependencies
-
-### Infrastructure (`infrastructure/`)
-
-Concrete implementations of generators and system integrations.
-
-- **Generators**: String, number, date/time generators with SIMD
-- **Memory**: NUMA-aware allocator and memory pools
-- **Config**: YAML parsing and validation
-
-### Application (`application/`)
-
-Application layer components and interfaces.
-
-- **CLI**: Command-line argument parsing and user interface
-- **API**: Future REST API endpoints
-- **Orchestration**: Workflow management and coordination
-
-### CLI (`cli/`)
-
-Binary executable providing command-line interface.
-
-## 🛠️ Development
-
-### Available Commands
+### Stream to Kafka
 
 ```bash
-make help       # Show all available commands
-make setup      # Install development dependencies
-make build      # Build all crates
-make test       # Run test suite
-make bench      # Run performance benchmarks
-make lint       # Run clippy linter
-make format     # Format code with rustfmt
-make clean      # Clean build artifacts
+syngen stream \
+  --config examples/configs/advanced/kafka-stream.yaml \
+  --bootstrap-servers localhost:9092 \
+  --topic my-topic \
+  --batch-size 100
 ```
 
-### Project Structure
-
-```
-synthetic_data_generator/
-├── Cargo.toml              # Workspace configuration
-├── Makefile                # Development commands
-├── README.md               # This file
-├── core/                   # 🔷 Domain & Application Layer
-│   ├── Cargo.toml
-│   └── src/
-│       ├── lib.rs
-│       ├── domain/         # Entities, Value Objects
-│       ├── application/    # Use Cases, Services
-│       └── ports/          # Interface Traits
-├── infrastructure/         # 🔧 Infrastructure Layer
-│   ├── Cargo.toml
-│   └── src/
-│       ├── lib.rs
-│       ├── config/         # Configuration parsing
-│       ├── generators/     # Concrete implementations
-│       ├── memory/         # NUMA allocator, pools
-│       └── persistence/    # Future: database adapters
-├── application/            # 🚀 Application Layer
-│   ├── Cargo.toml
-│   └── src/
-│       ├── lib.rs
-│       ├── cli/            # Command-line interface
-│       ├── api/            # Future: REST API
-│       └── orchestration/  # Workflow management
-└── cli/                    # 📟 CLI Binary
-    ├── Cargo.toml
-    └── src/
-        └── main.rs
-```
-
-### Testing Strategy
-
-- **Unit Tests**: Individual component testing
-- **Integration Tests**: Cross-crate functionality
-- **Property Tests**: QuickCheck for input validation
-- **Benchmarks**: Performance regression detection
-
-### Development Workflow
-
-1. Make changes to code
-2. Run `make format` to format code
-3. Run `make lint` to check for issues
-4. Run `make test` to verify functionality
-5. Run `make build` to ensure compilation
-6. Commit changes
-
-## 📊 Performance Monitoring
-
-Performance benchmarks are tracked for:
-
-- Generator throughput measurements
-- Memory allocation efficiency
-- NUMA locality effectiveness
-- SIMD optimization impact
-
-Run benchmarks with:
+### Start WebSocket Server
 
 ```bash
-make bench
+syngen serve \
+  --config examples/configs/getting-started/basic-users.yaml \
+  --host 0.0.0.0 --port 8080 \
+  --max-sessions 10 --rate-limit 1000
 ```
 
-## 🔧 Configuration
+## Features
 
-### Dependencies
+### Generation
 
-The project uses a workspace-level dependency management approach:
+- 10 generator types: integer, float, boolean, uuid, string (with patterns), temporal, range, distribution, correlation, reference/FK
+- 8 statistical distributions: uniform, normal, log-normal, exponential, Poisson, Zipf, binomial, weighted choice
+- 3 correlation types: linear, categorical, derived expressions
+- Deterministic generation with seed control
+- Schema DAG ordering for multi-schema foreign key resolution
 
-#### Core Dependencies
+### Export
 
-- `tokio`: Async runtime
-- `serde`: Serialization framework
-- `anyhow`/`thiserror`: Error handling
-- `tracing`: Logging and observability
+- JSON (pretty or compact)
+- CSV (RFC 4180 compliant)
+- Parquet (columnar, with snappy/zstd/lz4 compression)
+- Avro (schema-embedded binary format)
+- JSON Schema generation from any config
 
-#### Performance Dependencies
+### Delivery
 
-- `rayon`: Data parallelism
-- `crossbeam`: Lock-free concurrency
-- `parking_lot`: High-performance synchronization
-- `libc`/`memmap2`: Low-level memory management
+- Local filesystem and S3/MinIO object storage
+- Kafka streaming with pluggable partitioning (round-robin, key-based, random)
+- WebSocket + REST streaming server with session management and rate limiting
 
-#### Development Dependencies
+### Quality
 
-- `criterion`: Benchmarking framework
-- `proptest`/`quickcheck`: Property-based testing
-- `tempfile`: Temporary file utilities
+- Plugin architecture with registry, transforms, and extensible exporters/generators
+- Transform pipeline (filter, mask) between generation and export
+- Foreign key validation and cycle detection across schemas
+- Conditional constraints and composite uniqueness
 
-## 🚦 Current Status
+## CLI Reference
 
-### Phase 1: Foundation Infrastructure ✅
+| Subcommand | Description |
+|------------|-------------|
+| `generate` | Generate synthetic data from YAML config, export to JSON/CSV/Parquet/Avro |
+| `validate` | Validate a YAML config file (with optional `--verbose`) |
+| `schema`   | Generate JSON Schema from YAML config |
+| `init`     | Scaffold a new YAML config from a template (`e-commerce`, `iot`, `financial`) |
+| `serve`    | Start WebSocket + REST streaming server |
+| `stream`   | Stream generated data to Kafka |
 
-- [x] **Workspace Setup** - Multi-crate architecture established
-- [ ] **Domain Model** - Core entities and business logic
-- [ ] **Configuration System** - YAML parsing and validation
-- [ ] **Memory Management** - NUMA-aware allocators
-- [ ] **Core Generators** - String, number, date/time generation
+Run `syngen <subcommand> --help` for full option details.
 
-### Future Phases
-
-- **Phase 2**: Advanced Generators
-- **Phase 3**: Distribution & Scaling
-- **Phase 4**: Machine Learning Integration
-
-## 🤝 Contributing
-
-1. Follow Clean Architecture principles
-2. Maintain separation of concerns between layers
-3. Add comprehensive tests for new functionality
-4. Run `make lint format` before committing
-5. Update documentation for public APIs
-6. Ensure backward compatibility
-
-### Code Style
-
-- Use `rustfmt` for consistent formatting
-- Follow Rust naming conventions
-- Add documentation comments for public APIs
-- Prefer explicit error handling over panics
-
-## 🔍 Troubleshooting
-
-### Common Issues
-
-#### Build Errors
+## Docker (local stack with MinIO + Kafka)
 
 ```bash
-# Clean and rebuild
-make clean && make build
+make bootstrap          # Create .env
+make docker-dev         # Start MinIO + Kafka + dev container
+make docker-dev-status  # Show container status
+make docker-dev-logs    # Tail logs
 
-# Check specific crate
-cargo check -p synthetic_data_core
+# Exercise generation and streaming pipelines inside compose
+make docker-generate    # syngen generate (basic-users -> output volume)
+make docker-stream      # syngen stream  (kafka-stream -> Kafka topic)
+
+make docker-dev-stop    # Stop containers
+make docker-clean       # Stop + remove volumes
 ```
 
-#### Test Failures
+## Export Formats
+
+| Format  | Extension | Notes |
+|---------|-----------|-------|
+| JSON    | `.json`   | Default, pretty or compact |
+| CSV     | `.csv`    | RFC 4180 compliant |
+| Parquet | `.parquet`| Columnar, with snappy/zstd/lz4 compression |
+| Avro    | `.avro`   | Schema-embedded binary format |
+
+Output destination supports local paths and `s3://bucket/key` URIs (requires S3/MinIO config in YAML).
+
+## Performance
+
+Measured baseline (Apple Silicon, Rust 1.90, release profile):
+
+| Scenario | Throughput |
+|----------|------------|
+| Row generation (batch=10k, 5 fields) | ~1.47M rows/s |
+| JSON export (1k rows) | ~2.69M rows/s |
+| CSV export (1k rows) | ~2.70M rows/s |
+| Parquet export (1k rows) | ~2.65M rows/s |
+| Kafka streaming (per row, post-warmup) | ~0.2 ms/row |
+
+See [Performance Baseline](docs/PERFORMANCE-BASELINE.md) for methodology and full results.
+
+CI detects regressions automatically via Criterion benchmarks on every PR.
+
+## Workspace Structure
+
+```
+synthetic-data-generator/
+  Cargo.toml                 Workspace manifest
+  Makefile                   Dev/CI/Docker targets (make help)
+  deny.toml                  cargo-deny license/advisory policy
+  lefthook.yml               Git hooks (fmt, clippy, conventional commits)
+  core/                      Domain layer
+    src/domain/                Entities, value objects, schema DAG
+    src/plugins/               Plugin registry, transforms
+    src/ports.rs               Port traits (GeneratorPort, DataExporterPort, etc.)
+    src/config.rs              GenerationConfig, S3Config, export config
+  infrastructure/             Adapters layer
+    src/capabilities/
+      generators/              int, float, bool, uuid, string, temporal, range, distribution, correlation, reference
+      exporters/               json, csv, parquet, avro
+      transforms/              mask, filter, pipeline
+      metrics/                 Generation metrics
+      schema/json_schema/      JSON Schema generation
+    src/adapters/storage/      S3, local file, router, StorageBackedExporter
+    src/config/yaml/           YAML parser, validator, converter, env substitution
+  application/                Orchestration layer
+    src/service_container.rs   ServiceContainer (config -> generate -> export)
+  cli/                        Binary crate (syngen)
+    src/commands/              generate, validate, schema, init, serve, stream
+    tests/smoke_tests.rs       CLI smoke tests (assert_cmd)
+    tests/fixtures/            Test fixture configs
+  streaming/                  WebSocket + REST server
+  kafka/                      Kafka producer, envelope, partitioning
+  deploy/
+    docker/                    Dockerfile, Dockerfile.dev, docker-compose.yaml
+    envs/                      .env.example
+  examples/configs/            Official config catalog (see examples/configs/README.md)
+  docs/
+    YAML-CONFIG-REFERENCE.md   Authoritative YAML configuration reference
+    PERFORMANCE-BASELINE.md    Measured performance baseline
+```
+
+## Testing
+
+| Class | Count | Infra | Runs by default? |
+|-------|-------|-------|------------------|
+| Unit tests | 195 | None | Yes |
+| Integration-local | 72 | None | Yes |
+| Binary smoke | 7 | None | Yes |
+| Doc tests | 9 | None | Yes |
+| Kafka integration | 15 | Kafka broker | No (`#[ignore]`) |
+| S3/MinIO integration | 17 | MinIO | No (`#[ignore]`) |
 
 ```bash
-# Run specific test
-cargo test -p synthetic_data_core test_name
-
-# Run with debug output
-cargo test -- --nocapture
+make test               # Unit + integration + smoke + doc-tests (no infra)
+make test-smoke         # CLI smoke tests only
+make test-infra         # Kafka + S3 tests (needs running services)
+make test-all           # Everything
 ```
 
-#### Performance Issues
+`cargo test --workspace` never requires external infrastructure.
+
+## Development
 
 ```bash
-# Profile with benchmarks
-make bench
-
-# Check for debug builds in production
-cargo build --release
+make help        # Show all available targets
+make setup       # Install clippy + rustfmt + cargo-audit
+make format      # Apply rustfmt
+make lint        # Clippy with -D warnings
+make fmt-check   # Format check (CI-equivalent, no auto-fix)
 ```
+
+### Workflow
+
+1. `make format` -> `make lint` -> `make test` -> `make build` -> commit
+2. Lefthook enforces fmt + clippy on pre-commit, conventional commits on commit-msg
+3. CI runs fmt, clippy, test, build, MSRV (1.75), cargo-audit, cargo-deny on every PR
+
+## Roadmap
+
+- NUMA-aware allocation and SIMD specialization for large-scale generation
+- WebSocket streaming benchmarks and P99 latency tracking
+- Improved unique constraint performance at high cardinality (>1500 rows for email patterns)
+- Cross-schema reference support in `syngen stream` (streaming row cache)
+- Additional export formats and delivery targets
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, architecture guide, and PR process.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).

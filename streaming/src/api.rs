@@ -62,6 +62,7 @@ pub fn create_api_router(state: AppState) -> Router {
         .route("/api/v1/sessions/{id}", delete(delete_session))
         .route("/api/v1/validate", post(validate_config))
         .route("/api/v1/metrics", get(prometheus_metrics))
+        .route("/metrics", get(prometheus_metrics))
         .with_state(state)
 }
 

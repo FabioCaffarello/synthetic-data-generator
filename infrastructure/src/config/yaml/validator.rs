@@ -243,7 +243,7 @@ fn validate_dependencies(config: &GenerationConfig) -> Result<String> {
 
 /// Validate export configuration
 fn validate_export(export: &synthetic_data_core::config::ExportConfig) -> Result<()> {
-    let valid_formats = ["json", "parquet", "avro", "csv", "delta"];
+    let valid_formats = ["json", "parquet", "avro", "csv"];
     if !valid_formats.contains(&export.format.as_str()) {
         return Err(CoreError::Validation {
             message: format!(

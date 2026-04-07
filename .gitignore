@@ -1,12 +1,23 @@
-# Rust
-target/
+# Build
+/target/
 **/*.rs.bk
 
+# Generated output
+/output/
+/tmp/
+/temp/
+
+# Environment
+deploy/envs/.env
+.env
+.env.local
+
 # IDE
-.vscode/
 .idea/
+.vscode/
 *.swp
 *.swo
+*~
 
 # OS
 .DS_Store
@@ -15,22 +26,12 @@ Thumbs.db
 # Logs
 *.log
 
-# Environment files
-.env
-.env.local
-
-# Benchmark results
+# Benchmarks (local)
 /benches/results/
+/perf-docker-results/
 
 # Coverage reports
 /coverage/
-
-# Temporary files
-/tmp/
-/temp/
-
-# Generated output data
-output/
 
 # AI context cache
 .context/cache/
@@ -38,3 +39,10 @@ output/
 
 # Database files
 *.db
+
+# Archive artifacts
+*.zip
+
+# Loose root output files (use output/ or /tmp/)
+/users.json
+/config.yaml

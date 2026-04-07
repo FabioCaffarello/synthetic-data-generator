@@ -66,9 +66,13 @@ pub struct FieldCorrelation {
 pub enum CorrelationType {
     /// Linear correlation: target = coefficient * source + noise
     Linear { coefficient: f64, noise: f64 },
-    /// Categorical mapping: source value -> weighted target values
+    /// Categorical mapping: source value -> weighted target values (discrete)
     Categorical {
         mapping: HashMap<DataValue, Vec<(DataValue, f64)>>,
+    },
+    /// Categorical distribution: source value -> N(mean, std_dev) sampling
+    CategoricalDistribution {
+        mapping: HashMap<DataValue, (f64, f64)>,
     },
     /// Derived expression (simple math expressions)
     Derived { expression: String },

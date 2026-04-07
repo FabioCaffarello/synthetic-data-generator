@@ -5,9 +5,12 @@ on:
     - cron: "0 0 * * 1" # Weekly on Monday
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
 
 jobs:
   audit:
+    # ⚠️  GOVERNANCE: This job name is a required status check. Renaming requires updating GitHub branch protection.
     name: Cargo Audit
     runs-on: ubuntu-latest
     steps:
@@ -17,6 +20,7 @@ jobs:
       - run: cargo audit
 
   deny:
+    # ⚠️  GOVERNANCE: This job name is a required status check. Renaming requires updating GitHub branch protection.
     name: Cargo Deny
     runs-on: ubuntu-latest
     steps:

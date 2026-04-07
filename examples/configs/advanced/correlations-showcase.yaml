@@ -1,0 +1,90 @@
+## Canonical correlations showcase — all three types in one schema.
+## Docs: docs/CORRELATIONS-SHOWCASE.md (expected output, verification, technical narrative)
+##
+## Run:    syngen generate -c examples/configs/advanced/correlations-showcase.yaml
+## Output: output/sensors.json (5000 rows) + output/sensors.schema.json
+##
+## Correlations demonstrated:
+##   linear:       voltage ≈ 0.02 * temperature + N(0, 0.005)
+##   derived:      voltage_mv = voltage * 1000  (chained from voltage)
+##   categorical:  alert_level ~ N(mean, std) per zone
+version: "1.0"
+metadata:
+  name: "correlations-showcase"
+  description: "Demonstrates linear, categorical, and derived correlations"
+  tags: ["correlations"]
+
+generation:
+  seed: 42
+  row_count: 5000
+  batch_size: 1000
+  parallelism:
+    enabled: true
+
+schemas:
+  - name: "sensors"
+    fields:
+      - name: "sensor_id"
+        type: "uuid"
+
+      - name: "zone"
+        type: "string"
+        pattern:
+          values: ["north", "south", "east", "west"]
+
+      - name: "temperature"
+        type: "float"
+        min: -20.0
+        max: 50.0
+        precision: 2
+        distribution:
+          type: "normal"
+          mean: 22.0
+          std_dev: 8.0
+
+      - name: "voltage"
+        type: "float"
+        precision: 4
+
+      - name: "voltage_mv"
+        type: "float"
+        precision: 1
+
+      - name: "alert_level"
+        type: "float"
+        precision: 1
+
+    correlations:
+      # Linear: voltage tracks temperature
+      - source: "temperature"
+        target: "voltage"
+        correlation_type: "linear"
+        params:
+          coefficient: 0.02
+          noise: 0.005
+
+      # Derived: voltage_mv = voltage * 1000
+      - source: "voltage"
+        target: "voltage_mv"
+        correlation_type: "derived"
+        params:
+          expression: "source * 1000"
+
+      # Categorical distribution: alert_level varies by zone
+      - source: "zone"
+        target: "alert_level"
+        correlation_type: "categorical"
+        params:
+          mapping:
+            north: { mean: 3.0, std_dev: 1.5 }
+            south: { mean: 1.5, std_dev: 0.5 }
+            east:  { mean: 2.0, std_dev: 1.0 }
+            west:  { mean: 4.0, std_dev: 2.0 }
+
+export:
+  format: "json"
+  output:
+    path: "output/{schema_name}.json"
+  json_schema:
+    enabled: true
+    output_path: "output/{schema_name}.schema.json"

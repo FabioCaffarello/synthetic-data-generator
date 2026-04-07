@@ -1,0 +1,66 @@
+# deny.toml — Dependency governance policy for synthetic-data-generator
+# Reference: https://embarkstudios.github.io/cargo-deny/
+#
+# This file makes license, advisory, and dependency policies explicit and
+# version-controlled instead of relying on cargo-deny defaults.
+
+# ──────────────────────────────────────────────────────────────────────
+# ADVISORIES — vulnerability and unmaintained crate checks
+# ──────────────────────────────────────────────────────────────────────
+[advisories]
+# Deny all known vulnerabilities by default (the default behavior).
+# Unmaintained crates: only deny if they are direct workspace dependencies.
+unmaintained = "workspace"
+
+# Acknowledged advisories (with rationale):
+ignore = [
+    # paste v1.0.15 — marked unmaintained (RUSTSEC-2024-0436).
+    # No safe upgrade path exists. paste is a transitive dep via parquet.
+    # Risk: low — it's a proc-macro used only at compile time, not runtime.
+    # Review: re-evaluate when parquet drops paste or a replacement lands.
+    "RUSTSEC-2024-0436",
+]
+
+# ──────────────────────────────────────────────────────────────────────
+# LICENSES — explicit allow-list of acceptable licenses
+# ──────────────────────────────────────────────────────────────────────
+[licenses]
+# We use an allow-list approach: only licenses listed here are accepted.
+# All licenses below are OSI-approved and/or FSF Free/Libre.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+    "0BSD",
+    "CC0-1.0",
+]
+confidence-threshold = 0.8
+
+# Workspace crates are licensed under MIT via workspace.package.license
+# and the root LICENSE file. No exceptions needed — they match the allow-list.
+
+# ──────────────────────────────────────────────────────────────────────
+# BANS — duplicate version and denied crate checks
+# ──────────────────────────────────────────────────────────────────────
+[bans]
+# Warn on multiple versions of the same crate (common in large trees).
+# Deny would be too aggressive for a project with arrow/parquet deps.
+multiple-versions = "warn"
+wildcards = "allow"
+
+# ──────────────────────────────────────────────────────────────────────
+# SOURCES — where crates are allowed to come from
+# ──────────────────────────────────────────────────────────────────────
+[sources]
+# Only allow crates from crates.io and the local workspace.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

@@ -1,0 +1,76 @@
+## Distributions + correlations showcase.
+## Run: syngen generate -c examples/configs/advanced/distributions-correlations.yaml
+## Expect: output/transactions.json (10000 rows)
+##         amount distribution varies by category (categorical distribution correlation).
+##         quantity follows Poisson(5), is_refund has 5% true probability.
+version: "1.0"
+metadata:
+  name: "distributions-correlations"
+  description: "Statistical distributions and categorical correlations"
+  tags: ["distributions", "correlations"]
+
+generation:
+  seed: 42
+  row_count: 10000
+  batch_size: 1000
+  parallelism:
+    enabled: true
+
+schemas:
+  - name: "transactions"
+    fields:
+      - name: "id"
+        type: "uuid"
+
+      - name: "category"
+        type: "string"
+        pattern:
+          values: ["food", "transport", "entertainment", "utilities", "shopping"]
+
+      - name: "amount"
+        type: "float"
+        min: 0.01
+        max: 10000.0
+        precision: 2
+        distribution:
+          type: "lognormal"
+          mean: 4.0
+          std_dev: 1.5
+
+      - name: "quantity"
+        type: "integer"
+        min: 1
+        max: 100
+        distribution:
+          type: "poisson"
+          lambda: 5.0
+
+      - name: "timestamp"
+        type: "date_time"
+        range:
+          start: "2024-01-01T00:00:00Z"
+          end: "2024-12-31T23:59:59Z"
+
+      - name: "is_refund"
+        type: "boolean"
+        true_probability: 0.05
+
+    correlations:
+      - source: "category"
+        target: "amount"
+        correlation_type: "categorical"
+        params:
+          mapping:
+            food:          { mean: 45.0,  std_dev: 20.0  }
+            transport:     { mean: 25.0,  std_dev: 15.0  }
+            entertainment: { mean: 80.0,  std_dev: 40.0  }
+            utilities:     { mean: 150.0, std_dev: 50.0  }
+            shopping:      { mean: 200.0, std_dev: 100.0 }
+
+export:
+  format: "json"
+  output:
+    path: "output/{schema_name}.json"
+  json_schema:
+    enabled: true
+    output_path: "output/{schema_name}.schema.json"

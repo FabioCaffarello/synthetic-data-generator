@@ -6,24 +6,27 @@ This is a Rust workspace following **Clean Architecture + Domain-Driven Design**
 
 ```
 core/           → Domain layer (entities, value objects, ports/interfaces, application services)
-infrastructure/ → Adapters (generators, exporters, config parsing, memory management)
-application/    → Use case orchestration (placeholder - to be built out)
-cli/            → Binary: `syngen` CLI with subcommands (generate, validate, schema, serve, stream)
+infrastructure/ → Adapters (generators, exporters, storage, config parsing)
+application/    → Use case orchestration (ServiceContainer wiring infrastructure to core)
+cli/            → Binary: `syngen` CLI with subcommands (generate, validate, schema, init, serve, stream)
 streaming/      → WebSocket server with REST API, session management, rate limiting
 kafka/          → Kafka sink producer with pluggable partitioning strategies
 ```
+
+Dependency rule: `cli` → `application` → `core` ← `infrastructure`
 
 ## Build & Test Commands
 
 ```bash
 cargo build --workspace          # Build all crates
-cargo test --workspace           # Run all tests
+cargo test --workspace           # Run all tests (290 pass, 32 ignored for infra-dependent)
 cargo fmt --all -- --check       # Check formatting
 cargo clippy --workspace --all-targets -- -D warnings  # Lint
 cargo build --workspace --release  # Release build
+cargo doc --workspace --no-deps  # Generate docs (zero warnings required)
 ```
 
-Or via Makefile:
+Or via Makefile (`make help` for full categorized list):
 ```bash
 make build    # Build
 make test     # Test
@@ -31,6 +34,23 @@ make lint     # Clippy
 make format   # Rustfmt (apply)
 make setup    # Install clippy + rustfmt + cargo-audit
 ```
+
+## Example Configs
+
+```
+examples/configs/
+  getting-started/    basic-users.yaml, e-commerce.yaml
+  use-cases/          iot-sensor-data.yaml, financial-transactions.yaml, user-activity-logs.yaml, api-load-testing.yaml
+  advanced/           correlations-showcase.yaml, distributions-correlations.yaml, high-volume-benchmark.yaml, kafka-stream.yaml
+  performance/        1M-row benchmark configs for all formats/targets
+```
+
+## CI/CD
+
+- `.github/workflows/ci.yml` — fmt, clippy, test, build, msrv (1.75), docs, security
+- `.github/workflows/bench.yml` — Criterion benchmarks on PRs
+- `.github/workflows/release.yml` — cross-platform release builds on tags
+- `.github/dependabot.yml` — weekly Cargo + Actions updates
 
 ## Conventions
 
@@ -44,14 +64,27 @@ make setup    # Install clippy + rustfmt + cargo-audit
 
 - **tokio** — async runtime
 - **serde** / **serde_yaml** / **serde_json** — serialization
-- **anyhow** / **thiserror** — error handling
+- **anyhow** / **thiserror** — error handling (anyhow in CLI, thiserror in core)
 - **rayon** — data parallelism
+- **rdkafka** — Kafka producer (needs cmake + libssl-dev on Linux)
+- **object_store** — S3/MinIO storage
+- **arrow** / **parquet** / **apache-avro** — columnar and binary export formats
+- **axum** — WebSocket + REST server
 - **criterion** — benchmarking
 - **proptest** / **quickcheck** — property-based testing
 
+## Key Documentation
+
+- `docs/YAML-CONFIG-REFERENCE.md` — authoritative YAML config spec
+- `docs/ARCHITECTURE.md` — architecture diagrams and design decisions
+- `docs/PERFORMANCE-BASELINE.md` — measured performance baseline
+- `docs/CORRELATIONS-SHOWCASE.md` — correlation engine demonstration
+- `CONTRIBUTING.md` — development setup, adding generators/exporters, PR process
+
 ## Rules
 
-- Never delete frontmatters from `.context/` files
 - Keep `output/` in `.gitignore` (generated data)
 - `Cargo.lock` is committed (binary project)
 - Run `cargo fmt` and `cargo clippy` before committing
+- All public types in `core/` must have `///` doc comments
+- `unwrap()` in production code must have `// SAFETY:` comments

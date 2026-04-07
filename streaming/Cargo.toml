@@ -3,6 +3,8 @@ name = "synthetic_data_streaming"
 version = "0.1.0"
 edition = "2021"
 description = "Streaming server with WebSocket, REST API, session management, and rate limiting"
+authors = ["Fabio Caffarello <fabio.caffarello@gmail.com>"]
+license.workspace = true
 
 [dependencies]
 synthetic_data_core = { path = "../core" }
@@ -18,11 +20,11 @@ serde_yaml = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
-dashmap = "6"
+dashmap = { workspace = true }
 tokio-util = "0.7"
-futures = "0.3"
-bytes = "1"
-async-trait = "0.1"
+futures = { workspace = true }
+bytes = { workspace = true }
+async-trait = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros"] }

@@ -1,0 +1,42 @@
+version: "1.0"
+metadata:
+  name: "smoke-test"
+  description: "Minimal config for CLI smoke tests"
+
+generation:
+  seed: 42
+  row_count: 10
+  batch_size: 10
+  parallelism:
+    enabled: false
+    threads: 1
+  memory:
+    max_bytes: 1073741824
+    strategy: "in-memory"
+
+schemas:
+  - name: "items"
+    version: "1.0"
+    fields:
+      - name: "id"
+        type: "uuid"
+        required: true
+        constraints:
+          - "unique"
+      - name: "name"
+        type: "string"
+        required: true
+      - name: "active"
+        type: "boolean"
+        required: true
+
+export:
+  format: "json"
+  output:
+    path: "{output_dir}/{schema_name}.json"
+    compression: "none"
+  json_schema:
+    enabled: false
+
+validation:
+  enabled: false

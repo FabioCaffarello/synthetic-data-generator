@@ -17,4 +17,4 @@ pub mod config;
 pub mod plugins;
 
 // Adapters - how the system connects to the external world
-// pub mod adapters;
+pub mod adapters;

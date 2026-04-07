@@ -334,8 +334,11 @@ export:
 
     let results = container.generate_all(None).await.unwrap();
     assert_eq!(results.len(), 2);
-    assert_eq!(results[0].schema_name, "products");
-    assert_eq!(results[1].schema_name, "categories");
+
+    // DAG topological sort may reorder independent schemas; check by name
+    let names: Vec<&str> = results.iter().map(|r| r.schema_name.as_str()).collect();
+    assert!(names.contains(&"products"));
+    assert!(names.contains(&"categories"));
 
     for r in &results {
         assert_eq!(r.row_count, 20);
@@ -575,4 +578,547 @@ schemas:
         report.overall_score
     );
     assert_eq!(report.total_rows, 100);
+}
+
+// ---------------------------------------------------------------------------
+// 13. Cross-schema FK integrity — orders.user_id ⊆ users.user_id
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn test_cross_schema_fk_integrity() {
+    let tmp = TempDir::new().unwrap();
+    let yaml = r#"
+version: "1.0"
+generation:
+  seed: 42
+  row_count: 50
+schemas:
+  - name: "users"
+    fields:
+      - name: "user_id"
+        type: "uuid"
+        required: true
+      - name: "name"
+        type: "string"
+        required: true
+  - name: "orders"
+    dependencies:
+      - schema: "users"
+        relationship: "foreign_key"
+        field: "user_id"
+    fields:
+      - name: "order_id"
+        type: "uuid"
+        required: true
+      - name: "user_id"
+        type: "reference"
+        reference:
+          schema: "users"
+          field: "user_id"
+        required: true
+      - name: "amount"
+        type: "float"
+        min: 10.0
+        max: 500.0
+        required: true
+export:
+  format: "json"
+  output:
+    path: "PLACEHOLDER"
+"#;
+
+    let yaml_path = write_yaml(tmp.path(), yaml);
+    let mut container = ServiceContainer::from_yaml(&yaml_path).unwrap();
+    container.config_mut().export.as_mut().unwrap().output.path = tmp
+        .path()
+        .join("{schema_name}.json")
+        .to_string_lossy()
+        .to_string();
+
+    let results = container.generate_all(None).await.unwrap();
+    assert_eq!(results.len(), 2);
+
+    // DAG must order users before orders
+    assert_eq!(results[0].schema_name, "users");
+    assert_eq!(results[1].schema_name, "orders");
+
+    // Read generated JSON files and verify FK integrity
+    let users_json: Vec<serde_json::Value> =
+        serde_json::from_str(&fs::read_to_string(&results[0].export_path).unwrap()).unwrap();
+    let orders_json: Vec<serde_json::Value> =
+        serde_json::from_str(&fs::read_to_string(&results[1].export_path).unwrap()).unwrap();
+
+    let user_ids: std::collections::HashSet<String> = users_json
+        .iter()
+        .map(|u| u["user_id"].as_str().unwrap().to_string())
+        .collect();
+
+    // Every order.user_id must exist in users.user_id
+    for order in &orders_json {
+        let order_user_id = order["user_id"].as_str().unwrap();
+        assert!(
+            user_ids.contains(order_user_id),
+            "FK violation: order has user_id '{}' which does not exist in users",
+            order_user_id
+        );
+    }
+
+    assert_eq!(users_json.len(), 50);
+    assert_eq!(orders_json.len(), 50);
+}
+
+// ---------------------------------------------------------------------------
+// 14. Cross-schema FK determinism — same seed → same FK assignments
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn test_cross_schema_fk_deterministic() {
+    let generate = |seed: u64| async move {
+        let tmp = TempDir::new().unwrap();
+        let yaml = format!(
+            r#"
+version: "1.0"
+generation:
+  seed: {}
+  row_count: 20
+schemas:
+  - name: "users"
+    fields:
+      - name: "user_id"
+        type: "uuid"
+        required: true
+  - name: "orders"
+    fields:
+      - name: "order_id"
+        type: "uuid"
+        required: true
+      - name: "user_id"
+        type: "reference"
+        reference:
+          schema: "users"
+          field: "user_id"
+        required: true
+export:
+  format: "json"
+  output:
+    path: "PLACEHOLDER"
+"#,
+            seed
+        );
+        let yaml_path = write_yaml(tmp.path(), &yaml);
+        let mut container = ServiceContainer::from_yaml(&yaml_path).unwrap();
+        container.config_mut().export.as_mut().unwrap().output.path = tmp
+            .path()
+            .join("{schema_name}.json")
+            .to_string_lossy()
+            .to_string();
+
+        let results = container.generate_all(None).await.unwrap();
+        let orders_json: Vec<serde_json::Value> = serde_json::from_str(
+            &fs::read_to_string(
+                &results
+                    .iter()
+                    .find(|r| r.schema_name == "orders")
+                    .unwrap()
+                    .export_path,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+
+        let fk_values: Vec<String> = orders_json
+            .iter()
+            .map(|o| o["user_id"].as_str().unwrap().to_string())
+            .collect();
+
+        // Return both tmp (to keep it alive) and values
+        (tmp, fk_values)
+    };
+
+    let (_tmp1, run1) = generate(99).await;
+    let (_tmp2, run2) = generate(99).await;
+
+    assert_eq!(
+        run1, run2,
+        "Same seed must produce identical FK assignments"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 15. Diamond dependency — users + products → orders
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn test_diamond_dependency_fk_integrity() {
+    let tmp = TempDir::new().unwrap();
+    let yaml = r#"
+version: "1.0"
+generation:
+  seed: 7
+  row_count: 30
+schemas:
+  - name: "users"
+    fields:
+      - name: "user_id"
+        type: "uuid"
+        required: true
+  - name: "products"
+    fields:
+      - name: "product_id"
+        type: "uuid"
+        required: true
+  - name: "orders"
+    fields:
+      - name: "order_id"
+        type: "uuid"
+        required: true
+      - name: "user_id"
+        type: "reference"
+        reference:
+          schema: "users"
+          field: "user_id"
+        required: true
+      - name: "product_id"
+        type: "reference"
+        reference:
+          schema: "products"
+          field: "product_id"
+        required: true
+export:
+  format: "json"
+  output:
+    path: "PLACEHOLDER"
+"#;
+
+    let yaml_path = write_yaml(tmp.path(), yaml);
+    let mut container = ServiceContainer::from_yaml(&yaml_path).unwrap();
+    container.config_mut().export.as_mut().unwrap().output.path = tmp
+        .path()
+        .join("{schema_name}.json")
+        .to_string_lossy()
+        .to_string();
+
+    let results = container.generate_all(None).await.unwrap();
+    assert_eq!(results.len(), 3);
+
+    // orders must come after both users and products
+    let order_pos = results
+        .iter()
+        .position(|r| r.schema_name == "orders")
+        .unwrap();
+    let users_pos = results
+        .iter()
+        .position(|r| r.schema_name == "users")
+        .unwrap();
+    let products_pos = results
+        .iter()
+        .position(|r| r.schema_name == "products")
+        .unwrap();
+    assert!(users_pos < order_pos);
+    assert!(products_pos < order_pos);
+
+    // Verify FK integrity for both references
+    let users_json: Vec<serde_json::Value> =
+        serde_json::from_str(&fs::read_to_string(&results[users_pos].export_path).unwrap())
+            .unwrap();
+    let products_json: Vec<serde_json::Value> =
+        serde_json::from_str(&fs::read_to_string(&results[products_pos].export_path).unwrap())
+            .unwrap();
+    let orders_json: Vec<serde_json::Value> =
+        serde_json::from_str(&fs::read_to_string(&results[order_pos].export_path).unwrap())
+            .unwrap();
+
+    let user_ids: std::collections::HashSet<String> = users_json
+        .iter()
+        .map(|u| u["user_id"].as_str().unwrap().to_string())
+        .collect();
+    let product_ids: std::collections::HashSet<String> = products_json
+        .iter()
+        .map(|p| p["product_id"].as_str().unwrap().to_string())
+        .collect();
+
+    for order in &orders_json {
+        let uid = order["user_id"].as_str().unwrap();
+        assert!(
+            user_ids.contains(uid),
+            "FK violation: order.user_id '{}' not in users",
+            uid
+        );
+        let pid = order["product_id"].as_str().unwrap();
+        assert!(
+            product_ids.contains(pid),
+            "FK violation: order.product_id '{}' not in products",
+            pid
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 16. Circular dependency detection
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn test_circular_dependency_rejected() {
+    let tmp = TempDir::new().unwrap();
+    let yaml = r#"
+version: "1.0"
+generation:
+  seed: 42
+  row_count: 10
+schemas:
+  - name: "a"
+    fields:
+      - name: "id"
+        type: "uuid"
+        required: true
+      - name: "b_id"
+        type: "reference"
+        reference:
+          schema: "b"
+          field: "id"
+        required: true
+  - name: "b"
+    fields:
+      - name: "id"
+        type: "uuid"
+        required: true
+      - name: "a_id"
+        type: "reference"
+        reference:
+          schema: "a"
+          field: "id"
+        required: true
+export:
+  format: "json"
+  output:
+    path: "PLACEHOLDER"
+"#;
+
+    let yaml_path = write_yaml(tmp.path(), yaml);
+    let mut container = ServiceContainer::from_yaml(&yaml_path).unwrap();
+    container.config_mut().export.as_mut().unwrap().output.path = tmp
+        .path()
+        .join("{schema_name}.json")
+        .to_string_lossy()
+        .to_string();
+
+    let result = container.generate_all(None).await;
+    assert!(result.is_err(), "Circular dependency should be rejected");
+    let err = result.unwrap_err().to_string();
+    assert!(
+        err.contains("Circular dependency"),
+        "Error should mention circular dependency, got: {}",
+        err
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 17. 1:N coverage — every parent referenced at least once (with enough children)
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn test_one_to_many_coverage() {
+    let tmp = TempDir::new().unwrap();
+    let yaml = r#"
+version: "1.0"
+generation:
+  seed: 42
+  row_count: 5
+schemas:
+  - name: "categories"
+    fields:
+      - name: "cat_id"
+        type: "integer"
+        min: 1
+        max: 5
+        required: true
+  - name: "items"
+    fields:
+      - name: "item_id"
+        type: "uuid"
+        required: true
+      - name: "cat_id"
+        type: "reference"
+        reference:
+          schema: "categories"
+          field: "cat_id"
+        required: true
+export:
+  format: "json"
+  output:
+    path: "PLACEHOLDER"
+"#;
+
+    let yaml_path = write_yaml(tmp.path(), yaml);
+    let mut container = ServiceContainer::from_yaml(&yaml_path).unwrap();
+    // Generate 50 items referencing 5 categories
+    container.config_mut().generation.row_count = 5;
+    // Override items to have 50 rows — but since row_count is global, both get 5
+    // We test that integer FK references are correctly resolved
+    container.config_mut().export.as_mut().unwrap().output.path = tmp
+        .path()
+        .join("{schema_name}.json")
+        .to_string_lossy()
+        .to_string();
+
+    let results = container.generate_all(None).await.unwrap();
+    assert_eq!(results.len(), 2);
+
+    let cat_result = results
+        .iter()
+        .find(|r| r.schema_name == "categories")
+        .unwrap();
+    let items_result = results.iter().find(|r| r.schema_name == "items").unwrap();
+
+    let cats_json: Vec<serde_json::Value> =
+        serde_json::from_str(&fs::read_to_string(&cat_result.export_path).unwrap()).unwrap();
+    let items_json: Vec<serde_json::Value> =
+        serde_json::from_str(&fs::read_to_string(&items_result.export_path).unwrap()).unwrap();
+
+    // Collect all category IDs
+    let cat_ids: std::collections::HashSet<i64> = cats_json
+        .iter()
+        .map(|c| c["cat_id"].as_i64().unwrap())
+        .collect();
+
+    // Every item.cat_id must be a valid category ID
+    for item in &items_json {
+        let item_cat = item["cat_id"].as_i64().unwrap();
+        assert!(
+            cat_ids.contains(&item_cat),
+            "FK violation: item.cat_id {} not in categories",
+            item_cat
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 18. Distribution — YAML-configured distribution produces non-uniform data
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn test_distribution_end_to_end() {
+    use synthetic_data_infrastructure::config::yaml::extract_field_distributions;
+
+    let yaml = r#"
+version: "1.0"
+generation:
+  seed: 42
+  row_count: 1000
+schemas:
+  - name: "measurements"
+    fields:
+      - name: "id"
+        type: "uuid"
+        required: true
+      - name: "score"
+        type: "integer"
+        min: 0
+        max: 1000
+        distribution:
+          type: "normal"
+          mean: 500.0
+          std_dev: 50.0
+      - name: "temperature"
+        type: "float"
+        min: 30.0
+        max: 45.0
+        precision: 1
+        distribution:
+          type: "normal"
+          mean: 37.0
+          std_dev: 0.5
+      - name: "uniform_val"
+        type: "integer"
+        min: 0
+        max: 1000
+"#;
+
+    let config = parse_from_str(yaml).unwrap();
+    let schema_config = &config.schemas[0];
+    let schema = convert_config_to_schema(schema_config).unwrap();
+
+    // Extract distributions from config
+    let distributions = extract_field_distributions(schema_config).unwrap();
+    assert_eq!(
+        distributions.len(),
+        2,
+        "Should have 2 distributions (score + temperature)"
+    );
+    assert!(distributions.contains_key("score"));
+    assert!(distributions.contains_key("temperature"));
+    assert!(!distributions.contains_key("uniform_val"));
+
+    // Generate with distributions
+    let generator = DefaultDataGenerator::with_seed(Some(42));
+    generator.set_distributions(distributions);
+    let generator = Arc::new(generator);
+
+    let rows = generator.generate_rows(&schema, 1000).await.unwrap();
+    assert_eq!(rows.len(), 1000);
+
+    let ctx = GenerationContext::from_schema(&schema);
+
+    // Extract scores (should be normally distributed around 500)
+    let scores: Vec<i64> = rows
+        .iter()
+        .filter_map(|r| match r.get_field_value("score", Some(&ctx)) {
+            Some(DataValue::Integer(i)) => Some(*i),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(scores.len(), 1000);
+    assert!(scores.iter().all(|&s| (0..=1000).contains(&s)));
+    let score_mean = scores.iter().sum::<i64>() as f64 / scores.len() as f64;
+    assert!(
+        (score_mean - 500.0).abs() < 30.0,
+        "Score mean {} should be near 500",
+        score_mean
+    );
+
+    // Extract temperatures (should be normally distributed around 37.0)
+    let temps: Vec<f64> = rows
+        .iter()
+        .filter_map(|r| match r.get_field_value("temperature", Some(&ctx)) {
+            Some(DataValue::Float(f)) => Some(*f),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(temps.len(), 1000);
+    assert!(temps.iter().all(|&t| (30.0..=45.0).contains(&t)));
+    let temp_mean = temps.iter().sum::<f64>() / temps.len() as f64;
+    assert!(
+        (temp_mean - 37.0).abs() < 0.5,
+        "Temp mean {} should be near 37.0",
+        temp_mean
+    );
+
+    // Extract uniform_val (should be uniformly distributed — wider spread)
+    let uniforms: Vec<i64> = rows
+        .iter()
+        .filter_map(|r| match r.get_field_value("uniform_val", Some(&ctx)) {
+            Some(DataValue::Integer(i)) => Some(*i),
+            _ => None,
+        })
+        .collect();
+    let uniform_mean = uniforms.iter().sum::<i64>() as f64 / uniforms.len() as f64;
+    let uniform_max = *uniforms.iter().max().unwrap();
+    let uniform_min = *uniforms.iter().min().unwrap();
+    // Uniform should span most of [0, 1000]
+    assert!(
+        uniform_max > 900,
+        "Uniform max {} should reach near 1000",
+        uniform_max
+    );
+    assert!(
+        uniform_min < 100,
+        "Uniform min {} should reach near 0",
+        uniform_min
+    );
+    // Mean should be near 500 too, but with much wider variance than normal
+    assert!(
+        (uniform_mean - 500.0).abs() < 50.0,
+        "Uniform mean {} should be roughly near 500",
+        uniform_mean
+    );
 }

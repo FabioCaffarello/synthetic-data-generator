@@ -2,19 +2,20 @@
 name = "synthetic_data_core"
 version = "0.1.0"
 edition = "2021"
-authors = ["Your Team <team@company.com>"]
+authors = ["Fabio Caffarello <fabio.caffarello@gmail.com>"]
 description = "Domain and application layer for synthetic data generator"
+license.workspace = true
 
 [dependencies]
-uuid = { version = "1.6", features = ["v4", "serde"] }
-chrono = { version = "0.4", features = ["serde"] }
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-regex = "1.10"
-thiserror = "1.0"
-async-trait = "0.1"
-futures = "0.3"
-num_cpus = "1.0"
+uuid = { workspace = true }
+chrono = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+regex = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+futures = { workspace = true }
+num_cpus = { workspace = true }
 schemars = "0.8"
 
 [dev-dependencies]

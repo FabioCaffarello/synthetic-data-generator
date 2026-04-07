@@ -2,8 +2,9 @@
 name = "synthetic-data-generator"
 version = "0.1.0"
 edition = "2021"
-authors = ["Your Team <team@company.com>"]
+authors = ["Fabio Caffarello <fabio.caffarello@gmail.com>"]
 description = "Command-line interface for synthetic data generator"
+license.workspace = true
 
 [[bin]]
 name = "syngen"
@@ -14,12 +15,16 @@ synthetic_data_core = { path = "../core" }
 synthetic_data_infrastructure = { path = "../infrastructure" }
 synthetic_data_application = { path = "../application" }
 synthetic_data_streaming = { path = "../streaming" }
-synthetic_data_kafka = { path = "../kafka" }
-futures = "0.3"
 serde_yaml = { workspace = true }
 tokio = { workspace = true }
 anyhow = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 clap = { version = "4.5", features = ["derive"] }
-serde_json = "1.0"
+serde_json = { workspace = true }
+ureq = "3"
+
+[dev-dependencies]
+assert_cmd = "2.0"
+predicates = "3.1"
+tempfile = { workspace = true }

@@ -79,20 +79,23 @@ pub struct GenerationSettings {
     /// Batch size for processing
     pub batch_size: Option<usize>,
 
-    /// Parallelism settings
+    /// Parallelism settings for row assembly in the generation pipeline.
+    /// When enabled, row assembly uses a rayon thread pool with configurable thread count.
+    /// When absent or disabled, row assembly defaults to parallel with the global rayon pool.
     pub parallelism: Option<ParallelismConfig>,
 
-    /// Memory settings
+    /// \[RESERVED\] Memory settings — parsed but not yet enforced.
+    /// Values are accepted for forward compatibility but do not affect behavior.
     pub memory: Option<MemoryConfig>,
 
-    /// Streaming mode
+    /// \[RESERVED\] Streaming mode flag — only used by init templates, not by the generation pipeline.
     pub streaming: Option<bool>,
 
-    /// Generation rate (rows per second) for streaming
+    /// \[RESERVED\] Generation rate (rows/sec) — only used by init templates, not enforced at runtime.
     pub rate: Option<usize>,
 }
 
-/// Parallelism configuration
+/// Parallelism configuration for row assembly in the generation pipeline.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ParallelismConfig {
     /// Whether parallelism is enabled
@@ -102,7 +105,7 @@ pub struct ParallelismConfig {
     pub threads: Option<usize>,
 }
 
-/// Memory configuration
+/// \[RESERVED\] Memory configuration — parsed for forward compatibility but not enforced.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MemoryConfig {
     /// Maximum memory in bytes
@@ -127,16 +130,20 @@ pub struct SchemaConfig {
     /// Schema dependencies
     pub dependencies: Option<Vec<SchemaDependency>>,
 
-    /// Schema-level constraints
+    /// \[RESERVED\] Schema-level constraints — parsed but not enforced during generation.
+    /// Unique and ForeignKey constraints are accepted for forward compatibility only.
     pub constraints: Option<Vec<SchemaConstraintConfig>>,
 
-    /// Correlation definitions between fields
+    /// Correlation definitions between fields.
+    /// Supported types: linear, categorical, derived.
+    /// Wired into the generation pipeline via CorrelationEngine.
     pub correlations: Option<Vec<CorrelationConfig>>,
 
-    /// Temporal pattern configuration
+    /// \[RESERVED\] Temporal pattern configuration — parsed but not applied during generation.
+    /// Converter functions exist but are not wired into the main pipeline.
     pub temporal: Option<TemporalConfig>,
 
-    /// Quality profile: "realistic", "random", "adversarial"
+    /// \[RESERVED\] Quality profile — parsed but has no effect on generation behavior.
     pub quality_profile: Option<String>,
 }
 
@@ -206,6 +213,9 @@ pub enum FieldTypeConfig {
     Integer {
         min: Option<i64>,
         max: Option<i64>,
+        /// Per-field distribution override. Extracted by `extract_field_distributions()`
+        /// and applied via `IntegerGenerator::generate_batch_with_distribution()`.
+        /// Supported types: uniform, normal, lognormal, exponential, poisson, binomial, zipf.
         distribution: Option<DistributionConfig>,
     },
 
@@ -214,6 +224,9 @@ pub enum FieldTypeConfig {
         min: Option<f64>,
         max: Option<f64>,
         precision: Option<u32>,
+        /// Per-field distribution override. Extracted by `extract_field_distributions()`
+        /// and applied via `FloatGenerator::generate_batch_with_distribution()`.
+        /// Supported types: uniform, normal, lognormal, exponential, poisson, binomial, zipf.
         distribution: Option<DistributionConfig>,
     },
 
@@ -359,7 +372,7 @@ pub enum DefaultStrategyConfig {
 /// Export configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExportConfig {
-    /// Export format: "json", "parquet", "avro", "csv", "delta"
+    /// Export format: "json", "parquet", "avro", "csv"
     pub format: String,
 
     /// Output settings
@@ -375,7 +388,7 @@ pub struct OutputConfig {
     /// Output path (supports variables like {schema_name})
     pub path: String,
 
-    /// Partition columns
+    /// \[RESERVED\] Partition columns — parsed but not used by any exporter.
     pub partition_by: Option<Vec<String>>,
 
     /// Compression: "gzip", "snappy", "zstd", "none"
@@ -395,7 +408,9 @@ pub struct JsonSchemaConfig {
     pub version: Option<String>, // "draft-07", "draft-06", etc.
 }
 
-/// Validation configuration
+/// \[RESERVED\] Validation configuration — parsed but not enforced.
+/// No `DataValidatorPort` implementation exists yet. All fields are accepted
+/// for forward compatibility but have no effect on generation or export behavior.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ValidationConfig {
     /// Whether validation is enabled
@@ -481,13 +496,13 @@ pub struct StreamingConfig {
     pub server: Option<ServerConfig>,
     /// Rate limiting
     pub rate_limit: Option<RateLimitConfig>,
-    /// Backpressure strategy: "block", "drop", "sample"
+    /// \[RESERVED\] Backpressure strategy — parsed but not applied. Always uses default behavior.
     pub backpressure: Option<String>,
-    /// Stream format: "json", "jsonlines", "binary"
+    /// \[RESERVED\] Stream format — parsed but not used. WebSocket messages are always JSON.
     pub format: Option<String>,
     /// Maximum concurrent sessions
     pub max_sessions: Option<usize>,
-    /// Batch size for streaming
+    /// \[RESERVED\] Batch size for streaming — parsed but not applied in WebSocket delivery.
     pub batch_size: Option<usize>,
 }
 
@@ -498,7 +513,7 @@ pub struct ServerConfig {
     pub host: Option<String>,
     /// Port (default 8080)
     pub port: Option<u16>,
-    /// CORS allowed origins
+    /// \[RESERVED\] CORS allowed origins — parsed but not used. CORS is hardcoded to permissive.
     pub cors_origins: Option<Vec<String>>,
 }
 
@@ -507,11 +522,18 @@ pub struct ServerConfig {
 pub struct RateLimitConfig {
     /// Maximum rows per second
     pub rows_per_second: usize,
-    /// Burst size
+    /// \[RESERVED\] Burst size — parsed but not applied by the rate limiter.
     pub burst_size: Option<usize>,
 }
 
-/// Observability configuration
+/// Observability configuration.
+///
+/// `metrics.enabled` activates runtime metric collection (generation throughput,
+/// export speed) via `PrometheusMetrics`. Stats are printed to stdout after each
+/// pipeline run.
+///
+/// **\[RESERVED\]** `metrics.endpoint` (Prometheus scrape path) and `tracing`
+/// (OpenTelemetry) are parsed but not wired.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ObservabilityConfig {
     /// Metrics configuration
@@ -520,16 +542,21 @@ pub struct ObservabilityConfig {
     pub tracing: Option<TracingConfig>,
 }
 
-/// Metrics configuration
+/// Metrics configuration.
+///
+/// When `enabled` is true, `PrometheusMetrics` collects generation and export
+/// statistics during pipeline execution.
+///
+/// **\[RESERVED\]** `endpoint` is parsed but no HTTP metrics endpoint is exposed.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MetricsConfig {
     /// Whether metrics are enabled
     pub enabled: bool,
-    /// Metrics endpoint path
+    /// \[RESERVED\] Metrics endpoint path — parsed but not served
     pub endpoint: Option<String>,
 }
 
-/// Tracing configuration
+/// \[RESERVED\] Tracing configuration — not wired; no OpenTelemetry integration exists.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TracingConfig {
     /// Whether tracing is enabled
@@ -558,9 +585,6 @@ pub struct KafkaSecurityConfig {
 /// Integration configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IntegrationConfig {
-    /// Spark integration
-    pub spark: Option<SparkConfig>,
-
     /// Kafka integration
     pub kafka: Option<KafkaConfig>,
 
@@ -574,19 +598,6 @@ pub struct IntegrationConfig {
     pub observability: Option<ObservabilityConfig>,
 }
 
-/// Spark integration configuration
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SparkConfig {
-    /// Whether Spark integration is enabled
-    pub enabled: Option<bool>,
-
-    /// Write mode: "overwrite" or "append"
-    pub write_mode: Option<String>,
-
-    /// Number of partitions
-    pub partition_count: Option<usize>,
-}
-
 /// Kafka integration configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KafkaConfig {
@@ -596,9 +607,9 @@ pub struct KafkaConfig {
     pub bootstrap_servers: Option<String>,
     /// Kafka topic
     pub topic: Option<String>,
-    /// Schema Registry URL
+    /// \[RESERVED\] Schema Registry URL — parsed but not used. No Avro schema registry integration exists.
     pub schema_registry: Option<String>,
-    /// Message format: "avro" or "json"
+    /// \[RESERVED\] Message format — parsed but not used. Messages always use the canonical envelope format.
     pub format: Option<String>,
     /// Partition strategy: "round_robin", "key_based", "hash", "random"
     pub partition_strategy: Option<String>,
@@ -612,15 +623,18 @@ pub struct KafkaConfig {
     pub linger_ms: Option<u64>,
     /// Compression: "gzip", "snappy", "lz4", "zstd"
     pub compression: Option<String>,
-    /// Transactional ID for exactly-once
+    /// \[RESERVED\] Transactional ID — parsed but not exercised. No transactional producer workflow exists.
     pub transactional_id: Option<String>,
     /// Security configuration
     pub security: Option<KafkaSecurityConfig>,
-    /// Dead letter topic for failed messages
+    /// \[RESERVED\] Dead letter topic — parsed but not used. No error routing to DLT is implemented.
     pub dead_letter_topic: Option<String>,
 }
 
 /// S3 integration configuration
+///
+/// Compatible with AWS S3 and MinIO. For MinIO, set `endpoint` to the MinIO
+/// server URL and `force_path_style` to `true`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct S3Config {
     /// Whether S3 integration is enabled
@@ -629,8 +643,23 @@ pub struct S3Config {
     /// S3 bucket name
     pub bucket: Option<String>,
 
-    /// AWS region
+    /// AWS region (default: "us-east-1")
     pub region: Option<String>,
+
+    /// Custom endpoint URL (required for MinIO, e.g., "http://localhost:9000")
+    pub endpoint: Option<String>,
+
+    /// AWS access key ID (can also be set via AWS_ACCESS_KEY_ID env var)
+    pub access_key_id: Option<String>,
+
+    /// AWS secret access key (can also be set via AWS_SECRET_ACCESS_KEY env var)
+    pub secret_access_key: Option<String>,
+
+    /// Use path-style addressing (required for MinIO, default: false)
+    pub force_path_style: Option<bool>,
+
+    /// Allow non-TLS (HTTP) connections (required for local MinIO, default: false)
+    pub allow_http: Option<bool>,
 }
 
 impl GenerationConfig {
@@ -740,15 +769,11 @@ impl Default for GenerationSettings {
             seed: None,
             row_count: 1000,
             batch_size: Some(1000),
-            parallelism: Some(ParallelismConfig {
-                enabled: true,
-                threads: None,
-            }),
-            memory: Some(MemoryConfig {
-                max_bytes: Some(1024 * 1024 * 1024), // 1GB
-                strategy: Some("in-memory".to_string()),
-            }),
-            streaming: Some(false),
+            // Reserved fields default to None so that warn_reserved_config
+            // only fires when the *user* explicitly configured them.
+            parallelism: None,
+            memory: None,
+            streaming: None,
             rate: None,
         }
     }

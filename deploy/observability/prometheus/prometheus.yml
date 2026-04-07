@@ -1,0 +1,24 @@
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+
+rule_files:
+
+scrape_configs:
+  - job_name: 'synthetic-data-server'
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['synthetic-data-server:8080']
+        labels:
+          service: syngen
+
+  # Pushgateway: collects metrics pushed by one-shot perf runs (generate/stream).
+  # The honor_labels setting preserves the job/command/scenario labels pushed by the CLI.
+  - job_name: 'pushgateway'
+    honor_labels: true
+    static_configs:
+      - targets: ['pushgateway:9091']
+
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']

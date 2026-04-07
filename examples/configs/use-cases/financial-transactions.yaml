@@ -1,0 +1,110 @@
+## Financial transactions with realistic amount distributions.
+## Use case: simulate bank accounts and their transactions where transaction
+## amounts follow a lognormal distribution (many small, few large).
+##
+## Run:    syngen generate -c examples/configs/use-cases/financial-transactions.yaml -o output/
+## Expect: output/accounts.json (1000 rows) + output/transactions.json (1000 rows)
+##         transactions.account_id references accounts.account_id (FK integrity).
+##         Amount distribution varies by category (categorical correlation).
+version: "1.0"
+metadata:
+  name: "financial-transactions"
+  description: "Financial data with realistic amount distributions and FK references"
+  tags: ["finance", "lognormal", "foreign-keys", "correlations"]
+
+generation:
+  seed: 42
+  row_count: 1000
+  batch_size: 500
+  parallelism:
+    enabled: true
+
+schemas:
+  - name: "accounts"
+    fields:
+      - name: "account_id"
+        type: "uuid"
+        required: true
+        constraints: ["unique"]
+
+      - name: "account_type"
+        type: "string"
+        pattern:
+          values: ["checking", "savings", "business", "investment"]
+
+      - name: "holder_name"
+        type: "string"
+        required: true
+
+      - name: "balance"
+        type: "float"
+        min: 0.0
+        max: 500000.0
+        precision: 2
+        distribution:
+          type: "lognormal"
+          mean: 8.5
+          std_dev: 1.5
+
+  - name: "transactions"
+    dependencies:
+      - schema: "accounts"
+        relationship: "foreign_key"
+        field: "account_id"
+    fields:
+      - name: "transaction_id"
+        type: "uuid"
+        required: true
+        constraints: ["unique"]
+
+      - name: "account_id"
+        type: "reference"
+        reference:
+          schema: "accounts"
+          field: "account_id"
+
+      - name: "amount"
+        type: "float"
+        min: 0.01
+        max: 50000.0
+        precision: 2
+        distribution:
+          type: "lognormal"
+          mean: 3.5
+          std_dev: 1.5
+
+      - name: "category"
+        type: "string"
+        pattern:
+          values: ["deposit", "withdrawal", "transfer", "payment", "fee"]
+
+      - name: "timestamp"
+        type: "date_time"
+        range:
+          start: "2024-01-01T00:00:00Z"
+          end: "2024-12-31T23:59:59Z"
+
+      - name: "status"
+        type: "string"
+        pattern:
+          values: ["completed", "pending", "failed", "reversed"]
+
+    correlations:
+      - source: "category"
+        target: "amount"
+        correlation_type: "categorical"
+        params:
+          mapping:
+            deposit:    { mean: 2500.0, std_dev: 1500.0 }
+            withdrawal: { mean: 200.0,  std_dev: 150.0  }
+            transfer:   { mean: 1000.0, std_dev: 800.0  }
+            payment:    { mean: 75.0,   std_dev: 50.0   }
+            fee:        { mean: 15.0,   std_dev: 10.0   }
+
+export:
+  format: "json"
+  output:
+    path: "output/{schema_name}.json"
+  json_schema:
+    enabled: true
+    output_path: "output/{schema_name}.schema.json"

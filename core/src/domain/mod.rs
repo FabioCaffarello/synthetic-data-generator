@@ -5,12 +5,14 @@
 
 pub mod distributions;
 pub mod entities;
+pub mod schema_dag;
 pub mod services;
 pub mod value_objects;
 
 // Re-export main domain types
 pub use distributions::*;
 pub use entities::*;
+pub use schema_dag::SchemaDAG;
 pub use services::*;
 pub use value_objects::*;
 

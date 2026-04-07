@@ -2,14 +2,15 @@
 name = "synthetic_data_infrastructure"
 version = "0.1.0"
 edition = "2021"
-authors = ["Your Team <team@company.com>"]
+authors = ["Fabio Caffarello <fabio.caffarello@gmail.com>"]
 description = "Infrastructure layer with generators, memory management, and external adapters"
+license.workspace = true
 
 [dependencies]
 synthetic_data_core = { path = "../core" }
 tokio = { workspace = true }
 serde = { workspace = true }
-serde_json = "1.0"
+serde_json = { workspace = true }
 serde_yaml = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
@@ -17,20 +18,17 @@ uuid = { workspace = true, features = ["v4", "v1"] }
 chrono = { workspace = true }
 rand = { workspace = true }
 rand_chacha = { workspace = true }
-unicode-segmentation = "1.11"
-async-trait = "0.1"
+async-trait = { workspace = true }
 thread_local = "1.1"
-fake = { version = "2", features = ["derive"] }
-futures = "0.3"
+futures = { workspace = true }
 rayon = { workspace = true }
 crossbeam = { workspace = true }
 parking_lot = { workspace = true }
 libc = { workspace = true }
 memmap2 = { workspace = true }
 itoa = "1.0"
-rustc-hash = "1.1"
-num_cpus = "1.0"
-regex = "1.10"
+num_cpus = { workspace = true }
+regex = { workspace = true }
 jsonschema = "0.17"
 csv = "1.3"
 rand_distr = "0.5"
@@ -40,13 +38,20 @@ parquet = { version = "54", features = ["snap", "zstd", "lz4"] }
 apache-avro = "0.17"
 flate2 = "1.0"
 zstd = "0.13"
+object_store = { version = "0.11", features = ["aws"] }
+bytes = { workspace = true }
+url = "2"
+tempfile = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }
 quickcheck = { workspace = true }
 quickcheck_macros = { workspace = true }
-tempfile = "3.8"
+tempfile = { workspace = true }
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros"] }
+assert_matches = "1.5"
+synthetic_data_application = { path = "../application" }
+serde_json = { workspace = true }
 
 [[bench]]
 name = "generation"

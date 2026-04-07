@@ -1,0 +1,215 @@
+# Service roles:
+#   Core infra (always started):  minio, mc, kafka
+#   One-shot jobs:                synthetic-data-generator (run + exit)
+#   Long-running servers:         synthetic-data-server (REST/WebSocket API)
+#   Observability stack:          pushgateway, prometheus, grafana
+#
+# Usage examples:
+#   docker compose up -d minio mc kafka           -- start infra only
+#   docker compose up synthetic-data-generator     -- one-shot generate (depends on infra)
+#   docker compose up -d synthetic-data-server     -- start API server
+#   docker compose up -d                           -- start everything
+#   docker compose --profile dev up -d             -- start with dev profile (via Makefile)
+
+services:
+  # Object storage for S3-compatible exports
+  minio:
+    restart: always
+    image: minio/minio
+    platform: linux/amd64
+    container_name: minio_s3
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    command: server /data --console-address ":9001" --address ":9000"
+    env_file:
+      - ../envs/.env
+    environment:
+      MINIO_ROOT_USER: ${MINIO_USERNAME}
+      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD}
+    volumes:
+      - minio-data:/data
+    networks:
+      - syngen-network
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  # Init container: creates MinIO buckets then exits
+  mc:
+    image: minio/mc
+    platform: linux/amd64
+    depends_on:
+      minio:
+        condition: service_healthy
+    container_name: mc
+    env_file:
+      - ../envs/.env
+    entrypoint: >
+      /bin/sh -c "
+      /usr/bin/mc alias set minio http://minio:9000 $${AWS_ACCESS_KEY_ID} $${AWS_SECRET_ACCESS_KEY} &&
+      /usr/bin/mc mb --ignore-existing minio/syngen &&
+      /usr/bin/mc mb --ignore-existing minio/syngen-perf &&
+      echo 'MinIO buckets syngen + syngen-perf ready.' ;
+      exit 0;
+      "
+    networks:
+      - syngen-network
+
+  # Observability: accepts pushed metrics from syngen perf runs
+  pushgateway:
+    image: prom/pushgateway:v1.9.0
+    container_name: syngen-pushgateway
+    ports:
+      - "9091:9091"
+    networks:
+      - syngen-network
+    restart: unless-stopped
+    # Pushgateway retains pushed metrics until explicitly deleted or restarted.
+    # This is intentional for one-shot perf runs: the last run's metrics persist
+    # until overwritten by the next push with the same job/command/scenario labels.
+
+  # One-shot job: generates data then exits (restart: "no")
+  synthetic-data-generator:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/images/Dockerfile
+    container_name: synthetic-data-generator
+    env_file:
+      - ../envs/.env
+    environment:
+      - RUST_LOG=${RUST_LOG:-info}
+      - RUST_BACKTRACE=1
+      - PUSHGATEWAY_URL=http://pushgateway:9091
+    # Default: run generate with basic-users config. Override via:
+    #   docker compose run synthetic-data-generator stream --config /app/config/configs/advanced/kafka-stream.yaml
+    command: ["generate", "--config", "/app/config/configs/getting-started/basic-users.yaml", "--output", "/app/output"]
+    volumes:
+      # Mount config directory (examples/configs/ → /app/config/configs/)
+      - ../../examples:/app/config:ro
+      # Mount output directory (writable)
+      - synthetic-data-output:/app/output
+    networks:
+      - syngen-network
+    # One-shot job: run, generate, exit
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  # Long-running server: REST API + WebSocket + /metrics endpoint
+  synthetic-data-server:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/images/Dockerfile
+    container_name: synthetic-data-server
+    env_file:
+      - ../envs/.env
+    environment:
+      - RUST_LOG=${RUST_LOG:-info}
+      - RUST_BACKTRACE=1
+    # Long-running server: exposes /metrics for Prometheus scrape + WebSocket + REST API
+    command: ["serve", "--config", "/app/config/configs/getting-started/basic-users.yaml", "--host", "0.0.0.0", "--port", "8080"]
+    ports:
+      - "8080:8080"
+    volumes:
+      - ../../examples:/app/config:ro
+    networks:
+      - syngen-network
+    restart: unless-stopped
+    depends_on:
+      minio:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # Message broker for streaming output (KRaft mode, no ZooKeeper)
+  kafka:
+    image: confluentinc/cp-kafka:7.7.0
+    container_name: syngen-kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,HOST://localhost:9092
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,CONTROLLER://0.0.0.0:29093,HOST://0.0.0.0:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+    ports:
+      - "9092:9092"
+    networks:
+      - syngen-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  # Observability: scrapes metrics from synthetic-data-server and pushgateway
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: syngen-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ../observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    networks:
+      - syngen-network
+    restart: unless-stopped
+    depends_on:
+      synthetic-data-server:
+        condition: service_healthy
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=7d'
+
+  # Observability: dashboards for syngen metrics (default creds: admin/admin)
+  grafana:
+    image: grafana/grafana:11.1.0
+    container_name: syngen-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - ../observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../observability/grafana/provisioning/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    networks:
+      - syngen-network
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+
+volumes:
+  minio-data:
+  synthetic-data-output:
+  prometheus-data:
+  grafana-data:
+
+networks:
+  syngen-network:
+    name: syngen-network
+    driver: bridge

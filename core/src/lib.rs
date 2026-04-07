@@ -20,6 +20,12 @@ pub use uuid;
 ///
 /// Every library crate in this workspace uses `CoreError` as its error type.
 /// Only binary targets (CLI) should use `anyhow::Error` for ad-hoc context.
+///
+/// **Pragmatic note:** `Streaming`, `Kafka`, `Storage`, and `Plugin` variants represent
+/// infrastructure concerns that leak into the domain layer. This is a deliberate trade-off
+/// to keep a single, flat error type across the workspace rather than introducing adapter-
+/// specific error types with `From` conversion boilerplate. If the number of infrastructure
+/// variants grows further, consider extracting them behind a boxed trait-object variant.
 #[derive(thiserror::Error, Debug, serde::Serialize)]
 pub enum CoreError {
     #[error("Validation error: {message}")]
@@ -54,6 +60,9 @@ pub enum CoreError {
 
     #[error("Plugin error: {message}")]
     Plugin { message: String },
+
+    #[error("Storage error: {message}")]
+    Storage { message: String },
 }
 
 pub type Result<T> = std::result::Result<T, CoreError>;

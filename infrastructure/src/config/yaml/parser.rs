@@ -52,6 +52,7 @@ pub fn parse_with_includes<P: AsRef<Path>>(path: P) -> Result<GenerationConfig> 
 
 /// Process !include directives in YAML content
 fn process_includes(content: &str, base_dir: &Path) -> Result<String> {
+    // SAFETY: Static regex pattern, validated at development time; infallible.
     let include_regex = Regex::new(r"!include\s+(.+?)(?:\s|$)").unwrap();
     let mut result = content.to_string();
 

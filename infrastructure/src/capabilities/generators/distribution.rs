@@ -141,7 +141,8 @@ impl DistributionSampler {
                         };
                     }
                 }
-                // Fallback to last value
+                // SAFETY: weights is guaranteed non-empty (early return above).
+                // Fallback to last value due to floating-point rounding.
                 match &weights.last().unwrap().0 {
                     synthetic_data_core::domain::DataValue::Integer(i) => Ok(*i as f64),
                     synthetic_data_core::domain::DataValue::Float(f) => Ok(*f),
@@ -172,6 +173,7 @@ impl DistributionSampler {
                     return Ok(val.clone());
                 }
             }
+            // SAFETY: weights is guaranteed non-empty (early return above).
             Ok(weights.last().unwrap().0.clone())
         })
     }

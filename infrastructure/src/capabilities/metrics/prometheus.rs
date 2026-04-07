@@ -30,6 +30,17 @@ pub struct PrometheusMetrics {
     // Histograms (simplified bucket-based)
     generation_durations: Mutex<Vec<f64>>,
     export_durations: Mutex<Vec<f64>>,
+
+    // Kafka-specific counters
+    kafka_batches_total: AtomicU64,
+    kafka_rows_sent_total: AtomicU64,
+    kafka_rows_dropped_total: AtomicU64,
+    kafka_errors_total: AtomicU64,
+    kafka_flush_calls_total: AtomicU64,
+
+    // Kafka-specific accumulators
+    kafka_batch_duration_total_ms: AtomicU64,
+    kafka_flush_duration_total_ms: AtomicU64,
 }
 
 impl PrometheusMetrics {
@@ -45,12 +56,59 @@ impl PrometheusMetrics {
             active_sessions: AtomicUsize::new(0),
             generation_durations: Mutex::new(Vec::new()),
             export_durations: Mutex::new(Vec::new()),
+            kafka_batches_total: AtomicU64::new(0),
+            kafka_rows_sent_total: AtomicU64::new(0),
+            kafka_rows_dropped_total: AtomicU64::new(0),
+            kafka_errors_total: AtomicU64::new(0),
+            kafka_flush_calls_total: AtomicU64::new(0),
+            kafka_batch_duration_total_ms: AtomicU64::new(0),
+            kafka_flush_duration_total_ms: AtomicU64::new(0),
         }
     }
 
     /// Set the number of active sessions (gauge)
     pub fn set_active_sessions(&self, count: usize) {
         self.active_sessions.store(count, Ordering::Relaxed);
+    }
+
+    /// Record a Kafka batch send result
+    pub fn record_kafka_batch(&self, rows_sent: u64, rows_dropped: u64, duration_ms: u64) {
+        self.kafka_batches_total.fetch_add(1, Ordering::Relaxed);
+        self.kafka_rows_sent_total
+            .fetch_add(rows_sent, Ordering::Relaxed);
+        self.kafka_rows_dropped_total
+            .fetch_add(rows_dropped, Ordering::Relaxed);
+        self.kafka_batch_duration_total_ms
+            .fetch_add(duration_ms, Ordering::Relaxed);
+        if rows_dropped > 0 {
+            self.kafka_errors_total
+                .fetch_add(rows_dropped, Ordering::Relaxed);
+        }
+    }
+
+    /// Record a Kafka flush operation
+    pub fn record_kafka_flush(&self, duration_ms: u64) {
+        self.kafka_flush_calls_total.fetch_add(1, Ordering::Relaxed);
+        self.kafka_flush_duration_total_ms
+            .fetch_add(duration_ms, Ordering::Relaxed);
+    }
+
+    /// Render metrics in Prometheus text exposition format, optionally with a
+    /// completion timestamp gauge (used when pushing to Pushgateway).
+    pub fn render_with_timestamp(&self, include_timestamp: bool) -> String {
+        let mut out = self.render();
+        if include_timestamp {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs_f64();
+            out.push_str(&format!(
+                "\n# HELP syngen_run_completed_timestamp_seconds Unix timestamp when the run completed\n\
+                 # TYPE syngen_run_completed_timestamp_seconds gauge\n\
+                 syngen_run_completed_timestamp_seconds {now:.3}\n"
+            ));
+        }
+        out
     }
 
     /// Render metrics in Prometheus text exposition format
@@ -63,6 +121,15 @@ impl PrometheusMetrics {
         let export_bytes = self.export_size_total_bytes.load(Ordering::Relaxed);
         let export_time = self.export_time_total_ms.load(Ordering::Relaxed);
         let sessions = self.active_sessions.load(Ordering::Relaxed);
+
+        // Kafka metrics
+        let k_batches = self.kafka_batches_total.load(Ordering::Relaxed);
+        let k_rows_sent = self.kafka_rows_sent_total.load(Ordering::Relaxed);
+        let k_rows_dropped = self.kafka_rows_dropped_total.load(Ordering::Relaxed);
+        let k_errors = self.kafka_errors_total.load(Ordering::Relaxed);
+        let k_flush_calls = self.kafka_flush_calls_total.load(Ordering::Relaxed);
+        let k_batch_dur = self.kafka_batch_duration_total_ms.load(Ordering::Relaxed);
+        let k_flush_dur = self.kafka_flush_duration_total_ms.load(Ordering::Relaxed);
 
         let avg_gen_time = if rows > 0 {
             gen_time as f64 / rows as f64
@@ -86,6 +153,18 @@ impl PrometheusMetrics {
             validations_ok as f64 / validations as f64
         } else {
             1.0
+        };
+
+        let avg_batch_ms = if k_batches > 0 {
+            k_batch_dur as f64 / k_batches as f64
+        } else {
+            0.0
+        };
+
+        let avg_flush_ms = if k_flush_calls > 0 {
+            k_flush_dur as f64 / k_flush_calls as f64
+        } else {
+            0.0
         };
 
         format!(
@@ -119,7 +198,35 @@ impl PrometheusMetrics {
              \n\
              # HELP syngen_active_sessions Number of active streaming sessions\n\
              # TYPE syngen_active_sessions gauge\n\
-             syngen_active_sessions {sessions}\n"
+             syngen_active_sessions {sessions}\n\
+             \n\
+             # HELP syngen_kafka_batches_total Total Kafka batches sent\n\
+             # TYPE syngen_kafka_batches_total counter\n\
+             syngen_kafka_batches_total {k_batches}\n\
+             \n\
+             # HELP syngen_kafka_rows_sent_total Total rows delivered to Kafka\n\
+             # TYPE syngen_kafka_rows_sent_total counter\n\
+             syngen_kafka_rows_sent_total {k_rows_sent}\n\
+             \n\
+             # HELP syngen_kafka_rows_dropped_total Total rows dropped during Kafka delivery\n\
+             # TYPE syngen_kafka_rows_dropped_total counter\n\
+             syngen_kafka_rows_dropped_total {k_rows_dropped}\n\
+             \n\
+             # HELP syngen_kafka_errors_total Total Kafka delivery errors\n\
+             # TYPE syngen_kafka_errors_total counter\n\
+             syngen_kafka_errors_total {k_errors}\n\
+             \n\
+             # HELP syngen_kafka_flush_calls_total Total Kafka flush operations\n\
+             # TYPE syngen_kafka_flush_calls_total counter\n\
+             syngen_kafka_flush_calls_total {k_flush_calls}\n\
+             \n\
+             # HELP syngen_kafka_batch_avg_ms Average Kafka batch send duration in milliseconds\n\
+             # TYPE syngen_kafka_batch_avg_ms gauge\n\
+             syngen_kafka_batch_avg_ms {avg_batch_ms:.2}\n\
+             \n\
+             # HELP syngen_kafka_flush_avg_ms Average Kafka flush duration in milliseconds\n\
+             # TYPE syngen_kafka_flush_avg_ms gauge\n\
+             syngen_kafka_flush_avg_ms {avg_flush_ms:.2}\n"
         )
     }
 }
@@ -259,5 +366,48 @@ mod tests {
         let stats = metrics.get_performance_stats().await.unwrap();
         assert_eq!(stats.export_operations, 1);
         assert!((stats.avg_export_speed_mbps - 1.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn test_record_kafka_batch() {
+        let metrics = PrometheusMetrics::new();
+
+        metrics.record_kafka_batch(100, 2, 50);
+        metrics.record_kafka_batch(98, 0, 45);
+
+        let output = metrics.render();
+        assert!(output.contains("syngen_kafka_batches_total 2"));
+        assert!(output.contains("syngen_kafka_rows_sent_total 198"));
+        assert!(output.contains("syngen_kafka_rows_dropped_total 2"));
+        assert!(output.contains("syngen_kafka_errors_total 2"));
+        // avg batch duration = (50+45)/2 = 47.50
+        assert!(output.contains("syngen_kafka_batch_avg_ms 47.50"));
+    }
+
+    #[test]
+    fn test_record_kafka_flush() {
+        let metrics = PrometheusMetrics::new();
+
+        metrics.record_kafka_flush(120);
+        metrics.record_kafka_flush(80);
+
+        let output = metrics.render();
+        assert!(output.contains("syngen_kafka_flush_calls_total 2"));
+        // avg flush duration = (120+80)/2 = 100.00
+        assert!(output.contains("syngen_kafka_flush_avg_ms 100.00"));
+    }
+
+    #[test]
+    fn test_kafka_metrics_render_zero_state() {
+        let metrics = PrometheusMetrics::new();
+        let output = metrics.render();
+
+        assert!(output.contains("syngen_kafka_batches_total 0"));
+        assert!(output.contains("syngen_kafka_rows_sent_total 0"));
+        assert!(output.contains("syngen_kafka_rows_dropped_total 0"));
+        assert!(output.contains("syngen_kafka_errors_total 0"));
+        assert!(output.contains("syngen_kafka_flush_calls_total 0"));
+        assert!(output.contains("syngen_kafka_batch_avg_ms 0.00"));
+        assert!(output.contains("syngen_kafka_flush_avg_ms 0.00"));
     }
 }

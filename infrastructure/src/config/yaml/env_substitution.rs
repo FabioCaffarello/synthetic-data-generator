@@ -13,11 +13,13 @@ use synthetic_data_core::{CoreError, Result};
 /// - ${VAR_NAME:-default} - With default value
 pub fn substitute_env_vars(content: &str) -> Result<String> {
     // Regex to match ${VAR_NAME} or ${VAR_NAME:-default}
+    // SAFETY: Static regex pattern, validated at development time; infallible.
     let var_regex = Regex::new(r"\$\{([^}:]+)(?::-([^}]*))?\}").unwrap();
 
     let mut result = content.to_string();
 
     for cap in var_regex.captures_iter(content) {
+        // SAFETY: Group 1 is always present when the regex matches.
         let var_name = cap.get(1).unwrap().as_str();
         let default = cap.get(2).map(|m| m.as_str());
 

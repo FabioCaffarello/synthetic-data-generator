@@ -74,11 +74,19 @@ impl CorrelationEngine {
         }
 
         // BFS (Kahn's algorithm)
+        // Sort zero-in-degree fields by name for deterministic ordering.
+        // HashMap iteration is non-deterministic; without sorting, fields at
+        // the same topological level would be processed in arbitrary order,
+        // producing different RNG draw sequences across runs.
         let mut queue: VecDeque<&str> = VecDeque::new();
-        for (field, &degree) in &in_degree {
-            if degree == 0 {
-                queue.push_back(field);
-            }
+        let mut zero_degree: Vec<&str> = in_degree
+            .iter()
+            .filter(|(_, &d)| d == 0)
+            .map(|(&f, _)| f)
+            .collect();
+        zero_degree.sort();
+        for field in zero_degree {
+            queue.push_back(field);
         }
 
         let mut result = Vec::new();
@@ -156,6 +164,19 @@ impl CorrelationEngine {
                     Ok(None)
                 }
             }
+            CorrelationType::CategoricalDistribution { mapping } => {
+                if let Some(&(mean, std_dev)) = mapping.get(source_value) {
+                    let value = self.sampler.sample_f64(
+                        &synthetic_data_core::domain::distributions::Distribution::Normal {
+                            mean,
+                            std_dev,
+                        },
+                    )?;
+                    Ok(Some(DataValue::Float(value)))
+                } else {
+                    Ok(None)
+                }
+            }
             CorrelationType::Derived { expression } => {
                 // Simple expression evaluator: supports "source * N + M" patterns
                 let source_f64 = match source_value {
@@ -184,7 +205,7 @@ impl CorrelationEngine {
 }
 
 /// Simple expression evaluator for derived correlations
-/// Supports: "source * N", "source + N", "source * N + M", "source / N"
+/// Supports: "source", "source * N", "source + N", "source - N", "source / N"
 fn evaluate_simple_expression(expr: &str, source: f64) -> Result<f64> {
     let expr = expr.trim().replace("source", &source.to_string());
 
@@ -337,5 +358,68 @@ mod tests {
         let fields = vec!["a".to_string(), "b".to_string()];
         let result = engine.generation_order(&fields);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_categorical_distribution_samples_from_normal() {
+        let mut mapping = HashMap::new();
+        mapping.insert(DataValue::String("food".to_string()), (100.0, 10.0));
+
+        let correlations = vec![FieldCorrelation {
+            source_field: "category".to_string(),
+            target_field: "amount".to_string(),
+            correlation_type: CorrelationType::CategoricalDistribution { mapping },
+        }];
+
+        let engine = CorrelationEngine::new(correlations, Some(42));
+
+        // Sample multiple times and verify spread (not all identical)
+        let mut values = Vec::new();
+        for _ in 0..50 {
+            let result = engine
+                .apply_correlation("category", "amount", &DataValue::String("food".to_string()))
+                .unwrap();
+            if let Some(DataValue::Float(v)) = result {
+                values.push(v);
+            }
+        }
+
+        assert_eq!(values.len(), 50);
+        // Values should not all be identical (distribution sampling)
+        let first = values[0];
+        let has_variation = values.iter().any(|v| (*v - first).abs() > f64::EPSILON);
+        assert!(
+            has_variation,
+            "CategoricalDistribution should produce varied values"
+        );
+
+        // Mean should be near 100.0
+        let mean: f64 = values.iter().sum::<f64>() / values.len() as f64;
+        assert!(
+            (mean - 100.0).abs() < 30.0,
+            "Mean {mean} should be near 100.0"
+        );
+    }
+
+    #[test]
+    fn test_categorical_distribution_unmapped_returns_none() {
+        let mut mapping = HashMap::new();
+        mapping.insert(DataValue::String("food".to_string()), (100.0, 10.0));
+
+        let correlations = vec![FieldCorrelation {
+            source_field: "category".to_string(),
+            target_field: "amount".to_string(),
+            correlation_type: CorrelationType::CategoricalDistribution { mapping },
+        }];
+
+        let engine = CorrelationEngine::new(correlations, Some(42));
+        let result = engine
+            .apply_correlation(
+                "category",
+                "amount",
+                &DataValue::String("unknown".to_string()),
+            )
+            .unwrap();
+        assert!(result.is_none());
     }
 }

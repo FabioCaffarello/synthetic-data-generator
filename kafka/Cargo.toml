@@ -3,6 +3,8 @@ name = "synthetic_data_kafka"
 version = "0.1.0"
 edition = "2021"
 description = "Kafka integration for synthetic data generator - KafkaSink implementing StreamingSinkPort"
+authors = ["Fabio Caffarello <fabio.caffarello@gmail.com>"]
+license.workspace = true
 
 [dependencies]
 synthetic_data_core = { path = "../core" }
@@ -13,9 +15,13 @@ serde_json = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
-futures = "0.3"
-async-trait = "0.1"
-dashmap = "6"
+futures = { workspace = true }
+async-trait = { workspace = true }
+dashmap = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros"] }
+rdkafka = { version = "0.37", features = ["cmake-build"] }
+uuid = { workspace = true }
+chrono = { workspace = true }
+serde_json = { workspace = true }

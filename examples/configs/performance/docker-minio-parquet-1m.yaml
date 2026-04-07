@@ -1,0 +1,83 @@
+## Performance benchmark: 1M rows → MinIO/S3 Parquet (Docker Compose internal).
+## Capability: S3-compatible upload with columnar format (measures network + compression).
+## Schema: canonical 7-field events (shared across all performance configs).
+## Run: make perf-docker-minio-parquet-1m  (or via docker compose run)
+## Requires: docker compose up (minio + mc services)
+## Expect: s3://syngen-perf/events.parquet (1M rows)
+## Note: Uses docker-internal hostname minio:9000, NOT localhost:9000.
+version: "1.0"
+metadata:
+  name: "perf-docker-minio-parquet-1m"
+  description: "1M-row benchmark — MinIO/S3 Parquet export (Docker Compose)"
+  tags: ["performance", "benchmark", "s3", "minio", "parquet", "1m", "docker"]
+
+generation:
+  seed: 42
+  row_count: 1000000
+  batch_size: 10000
+  parallelism:
+    enabled: true
+
+schemas:
+  - name: "events"
+    fields:
+      - name: "event_id"
+        type: "uuid"
+
+      - name: "user_id"
+        type: "string"
+        min_length: 12
+        max_length: 12
+
+      - name: "event_type"
+        type: "string"
+        pattern:
+          values: ["click", "view", "purchase", "signup", "logout"]
+
+      - name: "timestamp"
+        type: "date_time"
+        range:
+          start: "2024-01-01T00:00:00Z"
+          end: "2024-12-31T23:59:59Z"
+
+      - name: "duration_ms"
+        type: "integer"
+        min: 0
+        max: 30000
+        distribution:
+          type: "exponential"
+          lambda: 0.002
+
+      - name: "amount"
+        type: "float"
+        min: 0.0
+        max: 5000.0
+        precision: 2
+        distribution:
+          type: "lognormal"
+          mean: 3.0
+          std_dev: 1.5
+
+      - name: "is_mobile"
+        type: "boolean"
+        true_probability: 0.65
+
+export:
+  format: "parquet"
+  output:
+    path: "s3://syngen-perf/events.parquet"
+    compression: "snappy"
+  json_schema:
+    enabled: true
+    output_path: "s3://syngen-perf/events.schema.json"
+
+integration:
+  s3:
+    enabled: true
+    bucket: "syngen-perf"
+    region: "us-east-1"
+    endpoint: "http://minio:9000"
+    force_path_style: true
+    allow_http: true
+    access_key_id: "minioadmin"
+    secret_access_key: "minioadmin"

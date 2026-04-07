@@ -14,20 +14,11 @@ pub struct InitCommand {
     /// Template to use (e-commerce, iot, financial, etc.)
     #[arg(short, long)]
     pub template: Option<String>,
-
-    /// Interactive mode - create config step by step
-    #[arg(short, long)]
-    pub interactive: bool,
 }
 
 impl InitCommand {
     /// Execute the init command
     pub fn execute(&self) -> anyhow::Result<()> {
-        if self.interactive {
-            println!("📋 Interactive mode not yet implemented");
-            println!("   Creating basic template instead...");
-        }
-
         let template_content = if let Some(template) = &self.template {
             get_template(template)?
         } else {
@@ -74,7 +65,6 @@ fn get_basic_template() -> String {
 metadata:
   name: "my-dataset"
   description: "Synthetic dataset configuration"
-  author: "Data Engineer"
 
 generation:
   seed: 42
@@ -82,14 +72,9 @@ generation:
   batch_size: 1000
   parallelism:
     enabled: true
-    threads: 4
-  memory:
-    max_bytes: 1073741824  # 1GB
-    strategy: "in-memory"
 
 schemas:
   - name: "users"
-    version: "1.0"
     fields:
       - name: "id"
         type: "uuid"
@@ -112,13 +97,6 @@ export:
   json_schema:
     enabled: true
     output_path: "./schemas/{schema_name}.json"
-    version: "draft-07"
-
-validation:
-  enabled: true
-  quality_thresholds:
-    min_score: 0.95
-    max_null_percentage: 0.05
 "#
     .to_string()
 }
@@ -133,12 +111,13 @@ metadata:
 
 generation:
   seed: 42
-  row_count: 100000
-  batch_size: 10000
+  row_count: 10000
+  batch_size: 5000
+  parallelism:
+    enabled: true
 
 schemas:
   - name: "users"
-    version: "1.0"
     fields:
       - name: "user_id"
         type: "uuid"
@@ -150,13 +129,12 @@ schemas:
         required: true
         constraints: ["unique"]
       - name: "created_at"
-        type: "datetime"
+        type: "date_time"
         range:
           start: "2020-01-01T00:00:00Z"
           end: "2024-12-31T23:59:59Z"
-  
+
   - name: "products"
-    version: "1.0"
     fields:
       - name: "product_id"
         type: "uuid"
@@ -171,9 +149,8 @@ schemas:
           type: "lognormal"
           mean: 50.0
           std_dev: 25.0
-  
+
   - name: "orders"
-    version: "1.0"
     dependencies:
       - schema: "users"
         relationship: "foreign_key"
@@ -195,19 +172,12 @@ schemas:
           std_dev: 50.0
 
 export:
-  format: "parquet"
+  format: "json"
   output:
-    path: "s3://motiflow-data/e-commerce/{schema_name}/"
-    partition_by: ["created_at"]
-    compression: "snappy"
+    path: "output/{schema_name}.json"
   json_schema:
     enabled: true
-    output_path: "s3://motiflow-data/schemas/{schema_name}.json"
-
-validation:
-  enabled: true
-  quality_thresholds:
-    min_score: 0.95
+    output_path: "output/{schema_name}.schema.json"
 "#
     .to_string()
 }
@@ -217,45 +187,60 @@ fn get_iot_template() -> String {
     r#"version: "1.0"
 metadata:
   name: "iot-dataset"
-  description: "IoT sensor data"
-  tags: ["iot", "sensors"]
+  description: "IoT sensor data with correlations"
+  tags: ["iot", "sensors", "correlations"]
 
 generation:
   seed: 42
-  row_count: 1000000
-  streaming: true
-  rate: 1000
+  row_count: 100000
+  batch_size: 10000
+  parallelism:
+    enabled: true
 
 schemas:
   - name: "sensor_readings"
-    version: "1.0"
     fields:
       - name: "sensor_id"
-        type: "string"
+        type: "uuid"
         required: true
       - name: "timestamp"
-        type: "datetime"
+        type: "date_time"
         required: true
+        range:
+          start: "2024-01-01T00:00:00Z"
+          end: "2024-12-31T23:59:59Z"
       - name: "temperature"
         type: "float"
         distribution:
           type: "normal"
-          mean: 20.0
-          std_dev: 5.0
+          mean: 22.0
+          std_dev: 8.0
       - name: "humidity"
         type: "float"
         distribution:
           type: "normal"
           mean: 50.0
           std_dev: 10.0
+      - name: "voltage"
+        type: "float"
+        precision: 4
+
+    correlations:
+      - source: "temperature"
+        target: "voltage"
+        correlation_type: "linear"
+        params:
+          coefficient: 0.02
+          noise: 0.005
 
 export:
   format: "parquet"
   output:
     path: "./output/iot/"
-    partition_by: ["timestamp"]
+    compression: "snappy"
   json_schema:
     enabled: true
+    output_path: "./output/iot/schema.json"
 "#
     .to_string()
 }
@@ -265,16 +250,18 @@ fn get_financial_template() -> String {
     r#"version: "1.0"
 metadata:
   name: "financial-dataset"
-  description: "Financial transactions data"
-  tags: ["financial", "transactions"]
+  description: "Financial transactions with distributions and correlations"
+  tags: ["financial", "transactions", "correlations"]
 
 generation:
   seed: 42
-  row_count: 500000
+  row_count: 50000
+  batch_size: 10000
+  parallelism:
+    enabled: true
 
 schemas:
   - name: "transactions"
-    version: "1.0"
     fields:
       - name: "transaction_id"
         type: "uuid"
@@ -282,27 +269,41 @@ schemas:
         constraints: ["unique"]
       - name: "amount"
         type: "float"
+        min: 0.01
+        max: 100000.0
+        precision: 2
         distribution:
           type: "lognormal"
-          mean: 100.0
-          std_dev: 50.0
+          mean: 4.5
+          std_dev: 1.5
       - name: "timestamp"
-        type: "datetime"
+        type: "date_time"
         range:
           start: "2024-01-01T00:00:00Z"
           end: "2024-12-31T23:59:59Z"
       - name: "status"
         type: "string"
-        constraints:
-          - enum:
-              values: ["pending", "completed", "failed"]
+        pattern:
+          values: ["pending", "completed", "failed"]
+      - name: "fee"
+        type: "float"
+        precision: 2
+
+    correlations:
+      - source: "amount"
+        target: "fee"
+        correlation_type: "derived"
+        params:
+          expression: "source * 0.029"
 
 export:
   format: "parquet"
   output:
     path: "./output/financial/"
+    compression: "snappy"
   json_schema:
     enabled: true
+    output_path: "./output/financial/schema.json"
 "#
     .to_string()
 }

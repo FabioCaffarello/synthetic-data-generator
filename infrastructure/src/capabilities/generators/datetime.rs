@@ -38,9 +38,11 @@ impl DateTimeGenerator {
             } => {
                 let mut rng = self.rng.lock().unwrap();
 
+                // SAFETY: Known valid constant date; unwrap is infallible.
                 let start_dt =
                     start.unwrap_or_else(|| Utc.with_ymd_and_hms(1970, 1, 1, 0, 0, 0).unwrap());
                 // Use fixed default end date for reproducibility (2030-01-01)
+                // SAFETY: Known valid constant date; unwrap is infallible.
                 let end_dt =
                     end.unwrap_or_else(|| Utc.with_ymd_and_hms(2030, 1, 1, 0, 0, 0).unwrap());
 
@@ -93,9 +95,11 @@ impl DateTimeGenerator {
                 end,
                 format: _,
             } => {
+                // SAFETY: Known valid constant date; unwrap is infallible.
                 let start_dt =
                     start.unwrap_or_else(|| Utc.with_ymd_and_hms(1970, 1, 1, 0, 0, 0).unwrap());
                 // Use fixed default end date for reproducibility (2030-01-01)
+                // SAFETY: Known valid constant date; unwrap is infallible.
                 let end_dt =
                     end.unwrap_or_else(|| Utc.with_ymd_and_hms(2030, 1, 1, 0, 0, 0).unwrap());
 

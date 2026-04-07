@@ -1,0 +1,100 @@
+## HTTP traffic simulation for API load testing.
+## Use case: generate realistic API request logs with lognormal response
+## times and status codes that vary by HTTP method (categorical correlation).
+##
+## Run:    syngen generate -c examples/configs/use-cases/api-load-testing.yaml -o output/
+## Expect: output/requests.json (5000 rows)
+##         response_time_ms follows a lognormal distribution.
+##         status_code distribution varies by method (categorical correlation).
+version: "1.0"
+metadata:
+  name: "api-load-testing"
+  description: "HTTP traffic simulation with lognormal latency and method-correlated status codes"
+  tags: ["api", "load-testing", "lognormal", "correlations"]
+
+generation:
+  seed: 42
+  row_count: 5000
+  batch_size: 1000
+  parallelism:
+    enabled: true
+
+schemas:
+  - name: "requests"
+    fields:
+      - name: "request_id"
+        type: "uuid"
+        constraints: ["unique"]
+
+      - name: "method"
+        type: "string"
+        pattern:
+          values: ["GET", "POST", "PUT", "DELETE"]
+
+      - name: "path"
+        type: "string"
+        pattern:
+          values:
+            - "/api/v1/users"
+            - "/api/v1/users/{id}"
+            - "/api/v1/products"
+            - "/api/v1/orders"
+            - "/api/v1/health"
+            - "/api/v1/search"
+
+      - name: "status_code"
+        type: "integer"
+        min: 200
+        max: 503
+
+      - name: "response_time_ms"
+        type: "float"
+        min: 1.0
+        max: 30000.0
+        precision: 1
+        distribution:
+          type: "lognormal"
+          mean: 4.5
+          std_dev: 1.0
+
+      - name: "timestamp"
+        type: "date_time"
+        range:
+          start: "2024-06-01T00:00:00Z"
+          end: "2024-06-01T23:59:59Z"
+
+    correlations:
+      # Status code distribution varies by HTTP method (discrete weighted)
+      - source: "method"
+        target: "status_code"
+        correlation_type: "categorical"
+        params:
+          mapping:
+            GET:
+              - { value: 200, weight: 0.85 }
+              - { value: 304, weight: 0.08 }
+              - { value: 404, weight: 0.05 }
+              - { value: 500, weight: 0.02 }
+            POST:
+              - { value: 201, weight: 0.70 }
+              - { value: 400, weight: 0.15 }
+              - { value: 422, weight: 0.10 }
+              - { value: 500, weight: 0.05 }
+            PUT:
+              - { value: 200, weight: 0.75 }
+              - { value: 400, weight: 0.10 }
+              - { value: 404, weight: 0.10 }
+              - { value: 500, weight: 0.05 }
+            DELETE:
+              - { value: 204, weight: 0.70 }
+              - { value: 404, weight: 0.20 }
+              - { value: 403, weight: 0.05 }
+              - { value: 500, weight: 0.05 }
+
+export:
+  format: "json"
+  output:
+    path: "output/{schema_name}.json"
+  json_schema:
+    enabled: true
+    output_path: "output/{schema_name}.schema.json"

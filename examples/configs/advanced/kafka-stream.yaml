@@ -1,0 +1,74 @@
+## Kafka streaming with independent schemas.
+## Run: syngen stream -c examples/configs/advanced/kafka-stream.yaml
+## Requires: Kafka broker at localhost:9092 (or docker compose up)
+## NOTE: FK references are NOT supported in streaming mode — use syngen generate instead.
+version: "1.0"
+metadata:
+  name: "kafka-stream-example"
+  description: "Streaming synthetic data to Kafka"
+  tags: ["kafka", "streaming"]
+
+generation:
+  seed: 42
+  row_count: 500
+  batch_size: 100
+
+schemas:
+  - name: "users"
+    fields:
+      - name: "user_id"
+        type: "uuid"
+        required: true
+        constraints: ["unique"]
+
+      - name: "email"
+        type: "string"
+        pattern: "email"
+        required: true
+        constraints: ["unique"]
+
+      - name: "created_at"
+        type: "date_time"
+        required: true
+
+  - name: "events"
+    fields:
+      - name: "event_id"
+        type: "uuid"
+        required: true
+        constraints: ["unique"]
+
+      - name: "event_type"
+        type: "string"
+        required: true
+
+      - name: "timestamp"
+        type: "date_time"
+        required: true
+
+      - name: "payload_size"
+        type: "integer"
+        min: 64
+        max: 65536
+        distribution:
+          type: "lognormal"
+          mean: 7.0
+          std_dev: 1.5
+
+export:
+  format: "json"
+  output:
+    path: "output/{schema_name}.json"
+  json_schema:
+    enabled: true
+    output_path: "output/{schema_name}.schema.json"
+
+integration:
+  kafka:
+    enabled: true
+    # Use localhost:9092 for host access, kafka:29092 inside Docker network.
+    # Override via CLI: --bootstrap-servers kafka:29092
+    bootstrap_servers: "localhost:9092"
+    topic: "syngen-data"
+    batch_size: 100
+    acks: "all"
