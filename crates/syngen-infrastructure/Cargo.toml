@@ -1,0 +1,64 @@
+[package]
+name = "syngen-infrastructure"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Infrastructure layer with generators, memory management, and external adapters"
+license.workspace = true
+
+[dependencies]
+syngen-core = { path = "../syngen-core" }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true, features = ["v4", "v1"] }
+chrono = { workspace = true }
+rand = { workspace = true }
+rand_chacha = { workspace = true }
+async-trait = { workspace = true }
+thread_local = "1.1"
+futures = { workspace = true }
+rayon = { workspace = true }
+crossbeam = { workspace = true }
+parking_lot = { workspace = true }
+libc = { workspace = true }
+memmap2 = { workspace = true }
+itoa = "1.0"
+num_cpus = { workspace = true }
+regex = { workspace = true }
+jsonschema = "0.17"
+csv = "1.3"
+rand_distr = "0.5"
+statrs = "0.18"
+arrow = { version = "54", features = ["prettyprint"] }
+parquet = { version = "54", features = ["snap", "zstd", "lz4"] }
+apache-avro = "0.17"
+flate2 = "1.0"
+zstd = "0.13"
+object_store = { version = "0.11", features = ["aws"] }
+bytes = { workspace = true }
+url = "2"
+tempfile = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+quickcheck = { workspace = true }
+quickcheck_macros = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros"] }
+assert_matches = "1.5"
+syngen-application = { path = "../syngen-application" }
+serde_json = { workspace = true }
+
+[[bench]]
+name = "generation"
+harness = false
+
+[[bench]]
+name = "export"
+harness = false

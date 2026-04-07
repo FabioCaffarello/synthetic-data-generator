@@ -28,10 +28,10 @@ jobs:
 
       # Run benchmarks and capture output
       - name: Run generation benchmarks
-        run: cargo bench -p synthetic_data_infrastructure --bench generation -- --output-format bencher 2>&1 | tee bench_generation.txt
+        run: cargo bench -p syngen-infrastructure --bench generation -- --output-format bencher 2>&1 | tee bench_generation.txt
 
       - name: Run export benchmarks
-        run: cargo bench -p synthetic_data_infrastructure --bench export -- --output-format bencher 2>&1 | tee bench_export.txt
+        run: cargo bench -p syngen-infrastructure --bench export -- --output-format bencher 2>&1 | tee bench_export.txt
 
       # Compare against baseline on main branch
       - name: Checkout baseline (main)
@@ -43,8 +43,8 @@ jobs:
       - name: Run baseline benchmarks
         working-directory: baseline
         run: |
-          cargo bench -p synthetic_data_infrastructure --bench generation -- --output-format bencher 2>&1 | tee ../bench_generation_baseline.txt || true
-          cargo bench -p synthetic_data_infrastructure --bench export -- --output-format bencher 2>&1 | tee ../bench_export_baseline.txt || true
+          cargo bench -p syngen-infrastructure --bench generation -- --output-format bencher 2>&1 | tee ../bench_generation_baseline.txt || true
+          cargo bench -p syngen-infrastructure --bench export -- --output-format bencher 2>&1 | tee ../bench_export_baseline.txt || true
 
       - name: Compare and comment
         if: github.event_name == 'pull_request'

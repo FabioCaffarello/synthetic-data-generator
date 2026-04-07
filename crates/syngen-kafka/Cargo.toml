@@ -1,0 +1,29 @@
+[package]
+name = "syngen-kafka"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Kafka integration for synthetic data generator - KafkaSink implementing StreamingSinkPort"
+license.workspace = true
+
+[dependencies]
+syngen-core = { path = "../syngen-core" }
+tokio = { workspace = true }
+rdkafka = { version = "0.37", features = ["cmake-build"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+futures = { workspace = true }
+async-trait = { workspace = true }
+dashmap = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros"] }
+rdkafka = { version = "0.37", features = ["cmake-build"] }
+uuid = { workspace = true }
+chrono = { workspace = true }
+serde_json = { workspace = true }

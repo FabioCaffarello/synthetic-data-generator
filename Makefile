@@ -116,13 +116,13 @@ test-integration:
 	cargo test --workspace --test '*'
 
 test-smoke:
-	cargo test -p synthetic-data-generator --test smoke_tests
+	cargo test -p syngen-cli --test smoke_tests
 
 test-infra-kafka:
-	cargo test -p synthetic_data_kafka --test integration_kafka -- --ignored
+	cargo test -p syngen-kafka --test integration_kafka -- --ignored
 
 test-infra-s3:
-	cargo test -p synthetic_data_infrastructure --test s3_integration -- --ignored
+	cargo test -p syngen-infrastructure --test s3_integration -- --ignored
 
 test-infra: test-infra-kafka test-infra-s3
 
@@ -154,8 +154,8 @@ audit:
 # ── Benchmarks ──────────────────────────────────────────────────────
 
 bench:
-	cargo bench -p synthetic_data_infrastructure --bench generation
-	cargo bench -p synthetic_data_infrastructure --bench export
+	cargo bench -p syngen-infrastructure --bench generation
+	cargo bench -p syngen-infrastructure --bench export
 
 bench-quick:
 	@echo "=== Pipeline benchmark (release build) ==="
@@ -446,16 +446,9 @@ docker-clean:
 	docker compose -f $(COMPOSE_FILE) --profile dev down -v --remove-orphans
 	docker system prune -f --volumes
 
-docker-clean-all:
-	docker compose -f $(COMPOSE_FILE) --profile dev down -v --remove-orphans
+docker-clean-all: docker-clean
 	docker system prune -af --volumes
 	docker builder prune -af
-
-docker-logs: _check-env
-	docker compose -f $(COMPOSE_FILE) --env-file $(ENV_FILE) logs -f
-
-docker-shell:
-	docker compose -f $(COMPOSE_FILE) exec synthetic-data-generator-dev bash
 
 docker-size:
 	@docker images synthetic-data-generator --format "table {{.Repository}}\t{{.Tag}}\t{{.Size}}\t{{.CreatedAt}}" 2>/dev/null || echo "No images found. Run 'make docker-build' first."

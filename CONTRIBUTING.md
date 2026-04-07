@@ -46,14 +46,14 @@ syngen follows Clean Architecture + Domain-Driven Design across six Cargo worksp
 
 | Crate | Layer | Purpose |
 |-------|-------|---------|
-| `core/` | Domain | Entities, value objects, port traits, plugin registry (zero infra deps) |
-| `infrastructure/` | Adapters | Generators, exporters, storage, config parsing |
-| `application/` | Orchestration | `ServiceContainer` wiring infrastructure to domain ports |
-| `cli/` | Delivery | `syngen` binary with CLI subcommands |
-| `streaming/` | Delivery | WebSocket + REST server |
-| `kafka/` | Delivery | Kafka sink producer |
+| `crates/syngen-core/` | Domain | Entities, value objects, port traits, plugin registry (zero infra deps) |
+| `crates/syngen-infrastructure/` | Adapters | Generators, exporters, storage, config parsing |
+| `crates/syngen-application/` | Orchestration | `ServiceContainer` wiring infrastructure to domain ports |
+| `crates/syngen-cli/` | Delivery | `syngen` binary with CLI subcommands |
+| `crates/syngen-streaming/` | Delivery | WebSocket + REST server |
+| `crates/syngen-kafka/` | Delivery | Kafka sink producer |
 
-**Dependency rule**: outer layers depend inward. `core` has no infrastructure dependencies. All I/O crosses trait boundaries defined in `core/src/ports.rs`.
+**Dependency rule**: outer layers depend inward. `syngen-core` has no infrastructure dependencies. All I/O crosses trait boundaries defined in `crates/syngen-core/src/ports.rs`.
 
 ## Workflow
 
@@ -86,18 +86,18 @@ refactor(cli): extract command handlers into modules
 
 ## Adding a New Generator Type
 
-1. **Define the variant** in `core/src/domain/value_objects.rs` -- add a new variant to the `FieldType` enum if the existing variants do not cover your use case.
-2. **Implement the generator** in `infrastructure/src/capabilities/generators/` -- create a new module (e.g., `my_generator.rs`) with a function or struct that produces `DataValue` instances for the new type.
-3. **Register in the generator factory** -- update `DefaultDataGenerator` in `infrastructure/src/capabilities/generators/data_generator.rs` to dispatch to your new generator when the matching `FieldType` variant is encountered.
-4. **Add tests** -- unit tests in the generator module, integration tests in `infrastructure/tests/` or `core/` as appropriate.
+1. **Define the variant** in `crates/syngen-core/src/domain/value_objects.rs` -- add a new variant to the `FieldType` enum if the existing variants do not cover your use case.
+2. **Implement the generator** in `crates/syngen-infrastructure/src/capabilities/generators/` -- create a new module (e.g., `my_generator.rs`) with a function or struct that produces `DataValue` instances for the new type.
+3. **Register in the generator factory** -- update `DefaultDataGenerator` in `crates/syngen-infrastructure/src/capabilities/generators/data_generator.rs` to dispatch to your new generator when the matching `FieldType` variant is encountered.
+4. **Add tests** -- unit tests in the generator module, integration tests in `crates/syngen-infrastructure/tests/` or `crates/syngen-core/` as appropriate.
 5. **Update the YAML reference** -- add the new field type to `docs/YAML-CONFIG-REFERENCE.md` with examples and parameter descriptions.
 
 ## Adding a New Exporter
 
-1. **Implement `DataExporterPort`** -- create a new module in `infrastructure/src/capabilities/exporters/` implementing the `DataExporterPort` trait from `core/src/ports.rs`.
-2. **Register in the plugin system** -- add the exporter to `infrastructure/src/plugins.rs` in the `register_builtin_plugins()` function so it is available via `PluginRegistry`.
+1. **Implement `DataExporterPort`** -- create a new module in `crates/syngen-infrastructure/src/capabilities/exporters/` implementing the `DataExporterPort` trait from `crates/syngen-core/src/ports.rs`.
+2. **Register in the plugin system** -- add the exporter to `crates/syngen-infrastructure/src/plugins.rs` in the `register_builtin_plugins()` function so it is available via `PluginRegistry`.
 3. **Add tests** -- write tests that generate a small dataset and verify the exported output.
-4. **Update CLI if needed** -- if the new format requires CLI flags or a new `--format` value, update `cli/src/commands/generate.rs`.
+4. **Update CLI if needed** -- if the new format requires CLI flags or a new `--format` value, update `crates/syngen-cli/src/commands/generate.rs`.
 
 ## Testing
 
@@ -107,8 +107,8 @@ refactor(cli): extract command handlers into modules
 |-------|---------------|---------|
 | Unit + integration + doc | None | `cargo test --workspace` |
 | CLI smoke tests | None | `cargo test -p syngen --test smoke_tests` |
-| Kafka integration | Kafka broker | `cargo test -p synthetic_data_kafka -- --ignored` |
-| S3/MinIO integration | MinIO | `cargo test -p synthetic_data_infrastructure -- --ignored` |
+| Kafka integration | Kafka broker | `cargo test -p syngen-kafka -- --ignored` |
+| S3/MinIO integration | MinIO | `cargo test -p syngen-infrastructure -- --ignored` |
 
 ### Useful commands
 
@@ -117,10 +117,10 @@ refactor(cli): extract command handlers into modules
 make test
 
 # Specific crate
-cargo test -p synthetic_data_core
+cargo test -p syngen-core
 
 # Specific test with output
-cargo test -p synthetic_data_core test_name -- --nocapture
+cargo test -p syngen-core test_name -- --nocapture
 
 # CLI smoke tests only
 make test-smoke
@@ -131,9 +131,9 @@ make test-infra
 
 ### Expectations
 
-- **Domain logic** (`core/`): unit tests for all public functions, property-based tests (proptest) for value objects and constraints.
-- **Adapters** (`infrastructure/`): integration tests verifying correct output for each generator and exporter.
-- **CLI** (`cli/`): smoke tests using `assert_cmd` to verify the binary runs and produces expected output.
+- **Domain logic** (`crates/syngen-core/`): unit tests for all public functions, property-based tests (proptest) for value objects and constraints.
+- **Adapters** (`crates/syngen-infrastructure/`): integration tests verifying correct output for each generator and exporter.
+- **CLI** (`crates/syngen-cli/`): smoke tests using `assert_cmd` to verify the binary runs and produces expected output.
 - `cargo test --workspace` must always pass without external infrastructure.
 
 ## Code Style
@@ -165,7 +165,7 @@ make clean && make build
 
 ### Check a specific crate
 ```bash
-cargo check -p synthetic_data_core
+cargo check -p syngen-core
 ```
 
 ### rdkafka build failure
@@ -180,5 +180,5 @@ make fmt-check && make lint && make test && make build
 
 ### Run specific test with output
 ```bash
-cargo test -p synthetic_data_core test_name -- --nocapture
+cargo test -p syngen-core test_name -- --nocapture
 ```

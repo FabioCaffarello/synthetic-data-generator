@@ -33,12 +33,12 @@ flowchart LR
 ```
 
 ```
-cli/             Binary: syngen (generate, validate, schema, init, serve, stream)
-application/     Use-case orchestration (ServiceContainer)
-core/            Domain entities, value objects, ports/interfaces (zero infra deps)
-infrastructure/  Generators, exporters, storage adapters, config parsing
-streaming/       WebSocket server with REST API, session management
-kafka/           Kafka sink producer with pluggable partitioning
+crates/syngen-cli/             Binary: syngen (generate, validate, schema, init, serve, stream)
+crates/syngen-application/     Use-case orchestration (ServiceContainer)
+crates/syngen-core/            Domain entities, value objects, ports/interfaces (zero infra deps)
+crates/syngen-infrastructure/  Generators, exporters, storage adapters, config parsing
+crates/syngen-streaming/       WebSocket server with REST API, session management
+crates/syngen-kafka/           Kafka sink producer with pluggable partitioning
 ```
 
 Dependency rule: `cli` -> `application` -> `core` <- `infrastructure`
@@ -55,7 +55,7 @@ Dependency rule: `cli` -> `application` -> `core` <- `infrastructure`
 
 ```bash
 git clone <repository-url>
-cd synthetic-data-generator
+cd syngen
 
 make bootstrap   # Create .env, validate prerequisites
 make build       # Build all crates
@@ -190,33 +190,34 @@ CI detects regressions automatically via Criterion benchmarks on every PR.
 ## Workspace Structure
 
 ```
-synthetic-data-generator/
+syngen/
   Cargo.toml                 Workspace manifest
   Makefile                   Dev/CI/Docker targets (make help)
   deny.toml                  cargo-deny license/advisory policy
   lefthook.yml               Git hooks (fmt, clippy, conventional commits)
-  core/                      Domain layer
-    src/domain/                Entities, value objects, schema DAG
-    src/plugins/               Plugin registry, transforms
-    src/ports.rs               Port traits (GeneratorPort, DataExporterPort, etc.)
-    src/config.rs              GenerationConfig, S3Config, export config
-  infrastructure/             Adapters layer
-    src/capabilities/
-      generators/              int, float, bool, uuid, string, temporal, range, distribution, correlation, reference
-      exporters/               json, csv, parquet, avro
-      transforms/              mask, filter, pipeline
-      metrics/                 Generation metrics
-      schema/json_schema/      JSON Schema generation
-    src/adapters/storage/      S3, local file, router, StorageBackedExporter
-    src/config/yaml/           YAML parser, validator, converter, env substitution
-  application/                Orchestration layer
-    src/service_container.rs   ServiceContainer (config -> generate -> export)
-  cli/                        Binary crate (syngen)
-    src/commands/              generate, validate, schema, init, serve, stream
-    tests/smoke_tests.rs       CLI smoke tests (assert_cmd)
-    tests/fixtures/            Test fixture configs
-  streaming/                  WebSocket + REST server
-  kafka/                      Kafka producer, envelope, partitioning
+  crates/
+    syngen-core/               Domain layer
+      src/domain/                Entities, value objects, schema DAG
+      src/plugins/               Plugin registry, transforms
+      src/ports.rs               Port traits (GeneratorPort, DataExporterPort, etc.)
+      src/config.rs              GenerationConfig, S3Config, export config
+    syngen-infrastructure/     Adapters layer
+      src/capabilities/
+        generators/              int, float, bool, uuid, string, temporal, range, distribution, correlation, reference
+        exporters/               json, csv, parquet, avro
+        transforms/              mask, filter, pipeline
+        metrics/                 Generation metrics
+        schema/json_schema/      JSON Schema generation
+      src/adapters/storage/      S3, local file, router, StorageBackedExporter
+      src/config/yaml/           YAML parser, validator, converter, env substitution
+    syngen-application/        Orchestration layer
+      src/service_container.rs   ServiceContainer (config -> generate -> export)
+    syngen-cli/                Binary crate (syngen)
+      src/commands/              generate, validate, schema, init, serve, stream
+      tests/smoke_tests.rs       CLI smoke tests (assert_cmd)
+      tests/fixtures/            Test fixture configs
+    syngen-streaming/          WebSocket + REST server
+    syngen-kafka/              Kafka producer, envelope, partitioning
   deploy/
     docker/                    Dockerfile, Dockerfile.dev, docker-compose.yaml
     envs/                      .env.example
@@ -230,8 +231,7 @@ synthetic-data-generator/
 
 | Class | Count | Infra | Runs by default? |
 |-------|-------|-------|------------------|
-| Unit tests | 195 | None | Yes |
-| Integration-local | 72 | None | Yes |
+| Unit + integration | 274 | None | Yes |
 | Binary smoke | 7 | None | Yes |
 | Doc tests | 9 | None | Yes |
 | Kafka integration | 15 | Kafka broker | No (`#[ignore]`) |

@@ -14,7 +14,7 @@ Protect throughput and latency goals for generation and streaming paths.
 
 ## Focus Areas
 
-- Generator hot paths in `infrastructure/src/capabilities/generators`.
+- Generator hot paths in `crates/syngen-infrastructure/src/capabilities/generators`.
 - Batch and stream allocation behavior (`generate_rows_stream`).
 - Kafka send throughput and drop behavior.
 - Session manager and rate limiter overhead.

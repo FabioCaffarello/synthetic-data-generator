@@ -22,10 +22,10 @@ Deliver features with minimal cross-layer coupling and test coverage in the impa
 
 ## Key Files
 
-- `core/src/domain/*`
-- `core/src/ports.rs`
-- `infrastructure/src/capabilities/*`
-- `cli/src/commands/*`
+- `crates/syngen-core/src/domain/*`
+- `crates/syngen-core/src/ports.rs`
+- `crates/syngen-infrastructure/src/capabilities/*`
+- `crates/syngen-cli/src/commands/*`
 
 ## Pitfalls
 

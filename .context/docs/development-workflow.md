@@ -34,19 +34,19 @@ scaffoldVersion: "2.0.0"
 ### Add a generator capability
 
 1. Extend domain config/type support in `core`.
-2. Implement adapter in `infrastructure/src/capabilities/generators`.
+2. Implement adapter in `crates/syngen-infrastructure/src/capabilities/generators`.
 3. Update YAML converter/validator.
 4. Add tests near the changed module.
 
 ### Add or adjust CLI behavior
 
-1. Update command args and execution in `cli/src/commands`.
+1. Update command args and execution in `crates/syngen-cli/src/commands`.
 2. Keep user-facing output deterministic for docs/tests.
 3. Validate end-to-end with example config files.
 
 ### Update streaming/kafka behavior
 
-1. Modify `streaming/` or `kafka/` adapters.
+1. Modify `crates/syngen-streaming/` or `crates/syngen-kafka/` adapters.
 2. Preserve `StreamingSinkPort` contract from `core`.
 3. Add failure-path tests where possible.
 

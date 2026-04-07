@@ -11,7 +11,7 @@ Six Cargo workspace crates organized in Clean Architecture layers:
 
 ```mermaid
 graph TB
-    subgraph CLI ["cli/ — Binary: syngen"]
+    subgraph CLI ["syngen-cli/ — Binary: syngen"]
         generate["generate"]
         validate["validate"]
         schema["schema"]
@@ -20,12 +20,12 @@ graph TB
         stream["stream"]
     end
 
-    subgraph APP ["application/ — Orchestration"]
+    subgraph APP ["syngen-application/ — Orchestration"]
         SC["ServiceContainer"]
         TP["TransformPipeline"]
     end
 
-    subgraph CORE ["core/ — Domain (zero infra deps)"]
+    subgraph CORE ["syngen-core/ — Domain (zero infra deps)"]
         direction TB
         DS["DataSchema / DataRow / DataSet"]
         VO["Value Objects / FieldTypes"]
@@ -34,7 +34,7 @@ graph TB
         PORTS["Ports (traits)"]
     end
 
-    subgraph INFRA ["infrastructure/ — Adapters"]
+    subgraph INFRA ["syngen-infrastructure/ — Adapters"]
         direction TB
         subgraph CONFIG ["Config Pipeline"]
             PARSER["YAML Parser"]
@@ -60,12 +60,12 @@ graph TB
         end
     end
 
-    subgraph KAFKA ["kafka/ — Kafka Sink"]
+    subgraph KAFKA ["syngen-kafka/ — Kafka Sink"]
         KS["KafkaSink"]
         ENV["MessageEnvelope"]
     end
 
-    subgraph STREAM ["streaming/ — WebSocket Server"]
+    subgraph STREAM ["syngen-streaming/ — WebSocket Server"]
         SRV["Axum Server"]
         SESS["SessionManager"]
         RL["RateLimiter"]
@@ -90,12 +90,12 @@ graph TB
 ### Dependency Rule
 
 ```
-cli ──> application ──> core <── infrastructure
-                    └──> kafka ──> core
-        streaming ─────────────> core
+syngen-cli ──> syngen-application ──> syngen-core <── syngen-infrastructure
+                                  └──> syngen-kafka ──> syngen-core
+               syngen-streaming ─────────────────────> syngen-core
 ```
 
-`core/` has **zero infrastructure dependencies**. All I/O crosses trait boundaries defined in `core/src/ports.rs`.
+`syngen-core` has **zero infrastructure dependencies**. All I/O crosses trait boundaries defined in `crates/syngen-core/src/ports.rs`.
 
 ---
 
@@ -193,7 +193,7 @@ flowchart LR
 
 ---
 
-## Port Traits (core/src/ports.rs)
+## Port Traits (crates/syngen-core/src/ports.rs)
 
 Trait interfaces that define the boundary between domain and infrastructure:
 
@@ -223,7 +223,7 @@ flowchart TD
     SC3 -->|"build transform pipeline"| TPLUG
 ```
 
-Registration is explicit (no auto-discovery). All built-in plugins wired in `infrastructure/src/plugins.rs`.
+Registration is explicit (no auto-discovery). All built-in plugins wired in `crates/syngen-infrastructure/src/plugins.rs`.
 
 ---
 
@@ -231,15 +231,15 @@ Registration is explicit (no auto-discovery). All built-in plugins wired in `inf
 
 | File | Role |
 |------|------|
-| `cli/src/main.rs` | CLI entry point, subcommand dispatch |
-| `application/src/service_container.rs` | Orchestration: config → generate → transform → export |
-| `core/src/ports.rs` | All port trait definitions |
-| `core/src/domain/schema_dag.rs` | Schema dependency ordering |
-| `core/src/plugins/registry.rs` | Plugin registry |
-| `infrastructure/src/config/yaml/` | Parser, validator, converter, env substitution |
-| `infrastructure/src/capabilities/generators/data_generator.rs` | Generation engine |
-| `infrastructure/src/capabilities/generators/correlation.rs` | Correlation engine |
-| `infrastructure/src/capabilities/exporters/` | JSON, CSV, Parquet, Avro |
-| `infrastructure/src/adapters/storage/router.rs` | Local vs S3 dispatch |
-| `kafka/src/producer.rs` | Kafka sink |
-| `streaming/src/server.rs` | WebSocket + REST server |
+| `crates/syngen-cli/src/main.rs` | CLI entry point, subcommand dispatch |
+| `crates/syngen-application/src/service_container.rs` | Orchestration: config → generate → transform → export |
+| `crates/syngen-core/src/ports.rs` | All port trait definitions |
+| `crates/syngen-core/src/domain/schema_dag.rs` | Schema dependency ordering |
+| `crates/syngen-core/src/plugins/registry.rs` | Plugin registry |
+| `crates/syngen-infrastructure/src/config/yaml/` | Parser, validator, converter, env substitution |
+| `crates/syngen-infrastructure/src/capabilities/generators/data_generator.rs` | Generation engine |
+| `crates/syngen-infrastructure/src/capabilities/generators/correlation.rs` | Correlation engine |
+| `crates/syngen-infrastructure/src/capabilities/exporters/` | JSON, CSV, Parquet, Avro |
+| `crates/syngen-infrastructure/src/adapters/storage/router.rs` | Local vs S3 dispatch |
+| `crates/syngen-kafka/src/producer.rs` | Kafka sink |
+| `crates/syngen-streaming/src/server.rs` | WebSocket + REST server |

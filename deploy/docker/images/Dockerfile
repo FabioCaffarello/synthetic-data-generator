@@ -18,29 +18,29 @@ WORKDIR /workspace
 
 # Copy workspace files for dependency caching
 COPY ./Cargo.toml ./Cargo.lock ./
-COPY ./core/Cargo.toml ./core/
-COPY ./infrastructure/Cargo.toml ./infrastructure/
-COPY ./application/Cargo.toml ./application/
-COPY ./cli/Cargo.toml ./cli/
-COPY ./streaming/Cargo.toml ./streaming/
-COPY ./kafka/Cargo.toml ./kafka/
+COPY ./crates/syngen-core/Cargo.toml ./crates/syngen-core/
+COPY ./crates/syngen-infrastructure/Cargo.toml ./crates/syngen-infrastructure/
+COPY ./crates/syngen-application/Cargo.toml ./crates/syngen-application/
+COPY ./crates/syngen-cli/Cargo.toml ./crates/syngen-cli/
+COPY ./crates/syngen-streaming/Cargo.toml ./crates/syngen-streaming/
+COPY ./crates/syngen-kafka/Cargo.toml ./crates/syngen-kafka/
 
 # Create dummy source files for dependency caching
-RUN mkdir -p ./core/src && \
-    mkdir -p ./infrastructure/src && \
-    mkdir -p ./infrastructure/benches && \
-    mkdir -p ./application/src && \
-    mkdir -p ./cli/src && \
-    mkdir -p ./streaming/src && \
-    mkdir -p ./kafka/src && \
-    echo "fn main() {}" > ./cli/src/main.rs && \
-    echo "pub fn dummy() {}" > ./core/src/lib.rs && \
-    echo "pub fn dummy() {}" > ./infrastructure/src/lib.rs && \
-    echo "pub fn dummy() {}" > ./application/src/lib.rs && \
-    echo "pub fn dummy() {}" > ./streaming/src/lib.rs && \
-    echo "pub fn dummy() {}" > ./kafka/src/lib.rs && \
-    echo "fn main() {}" > ./infrastructure/benches/generation.rs && \
-    echo "fn main() {}" > ./infrastructure/benches/export.rs
+RUN mkdir -p ./crates/syngen-core/src && \
+    mkdir -p ./crates/syngen-infrastructure/src && \
+    mkdir -p ./crates/syngen-infrastructure/benches && \
+    mkdir -p ./crates/syngen-application/src && \
+    mkdir -p ./crates/syngen-cli/src && \
+    mkdir -p ./crates/syngen-streaming/src && \
+    mkdir -p ./crates/syngen-kafka/src && \
+    echo "fn main() {}" > ./crates/syngen-cli/src/main.rs && \
+    echo "pub fn dummy() {}" > ./crates/syngen-core/src/lib.rs && \
+    echo "pub fn dummy() {}" > ./crates/syngen-infrastructure/src/lib.rs && \
+    echo "pub fn dummy() {}" > ./crates/syngen-application/src/lib.rs && \
+    echo "pub fn dummy() {}" > ./crates/syngen-streaming/src/lib.rs && \
+    echo "pub fn dummy() {}" > ./crates/syngen-kafka/src/lib.rs && \
+    echo "fn main() {}" > ./crates/syngen-infrastructure/benches/generation.rs && \
+    echo "fn main() {}" > ./crates/syngen-infrastructure/benches/export.rs
 
 # Build dependencies (cached layer)
 RUN cargo build --release --locked --bin syngen && \

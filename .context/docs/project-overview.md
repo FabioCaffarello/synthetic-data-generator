@@ -46,7 +46,7 @@ Synthetic Data Generator is a Rust workspace focused on deterministic, high-thro
 1. `make setup`
 2. `make build`
 3. `make test`
-4. `cargo run -p synthetic_data_cli -- generate --config examples/configs/basic-users.yaml`
+4. `cargo run -p syngen-cli -- generate --config examples/configs/basic-users.yaml`
 
 ## Related Resources
 

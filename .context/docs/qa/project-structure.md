@@ -3,16 +3,16 @@ slug: project-structure
 category: architecture
 generatedAt: 2026-02-27T16:27:40.596Z
 relevantFiles:
-  - application/src/lib.rs
-  - cli/src/commands
-  - cli/src/main.rs
-  - core/src/application.rs
-  - core/src/config.rs
-  - core/src/domain
-  - core/src/lib.rs
-  - core/src/ports.rs
-  - infrastructure/src/capabilities
-  - infrastructure/src/config
+  - crates/syngen-application/src/lib.rs
+  - crates/syngen-cli/src/commands
+  - crates/syngen-cli/src/main.rs
+  - crates/syngen-core/src/application.rs
+  - crates/syngen-core/src/config.rs
+  - crates/syngen-core/src/domain
+  - crates/syngen-core/src/lib.rs
+  - crates/syngen-core/src/ports.rs
+  - crates/syngen-infrastructure/src/capabilities
+  - crates/syngen-infrastructure/src/config
 ---
 
 # How is the codebase organized?
@@ -20,14 +20,15 @@ relevantFiles:
 ## Project Structure
 
 ```
-application/
-cli/
-core/
+crates/
+  syngen-application/
+  syngen-cli/
+  syngen-core/
+  syngen-infrastructure/
+  syngen-kafka/
+  syngen-streaming/
 docs/
 examples/
-infrastructure/
-kafka/
 output/
-streaming/
 target/
 ```

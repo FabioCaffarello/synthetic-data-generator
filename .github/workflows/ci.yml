@@ -152,6 +152,6 @@ jobs:
           mc mb local/syngen
           mc mb local/test-bucket
       - name: Run Kafka integration tests
-        run: cargo test -p synthetic_data_kafka --test integration_kafka -- --ignored
+        run: cargo test -p syngen-kafka --test integration_kafka -- --ignored
       - name: Run S3 integration tests
-        run: cargo test -p synthetic_data_infrastructure --test s3_integration -- --ignored
+        run: cargo test -p syngen-infrastructure --test s3_integration -- --ignored

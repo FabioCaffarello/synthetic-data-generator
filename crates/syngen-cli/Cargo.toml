@@ -1,0 +1,32 @@
+[package]
+name = "syngen-cli"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Command-line interface for synthetic data generator"
+license.workspace = true
+
+[[bin]]
+name = "syngen"
+path = "src/main.rs"
+
+[dependencies]
+syngen-core = { path = "../syngen-core" }
+syngen-infrastructure = { path = "../syngen-infrastructure" }
+syngen-application = { path = "../syngen-application" }
+syngen-streaming = { path = "../syngen-streaming" }
+serde_yaml = { workspace = true }
+tokio = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+clap = { version = "4.5", features = ["derive"] }
+serde_json = { workspace = true }
+ureq = "3"
+
+[dev-dependencies]
+assert_cmd = "2.0"
+predicates = "3.1"
+tempfile = { workspace = true }

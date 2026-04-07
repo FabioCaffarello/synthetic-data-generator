@@ -14,7 +14,7 @@ No dedicated web frontend exists in this repository. Apply this role to client-f
 
 ## Practical Scope in This Repo
 
-- REST/WS contract clarity in `streaming/src/api.rs` and `/ws` behavior.
+- REST/WS contract clarity in `crates/syngen-streaming/src/api.rs` and `/ws` behavior.
 - Response shape consistency for external clients.
 - CORS and session UX implications for consumers.
 

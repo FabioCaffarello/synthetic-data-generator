@@ -21,10 +21,10 @@ Reproduce failures quickly, localize root cause to crate/module, patch minimally
 
 ## Common Bug Zones
 
-- YAML conversion and validation (`infrastructure/src/config/yaml`).
-- Generator constraint handling (`infrastructure/src/capabilities/generators`).
-- Session state transitions (`streaming/src/session.rs`).
-- Kafka serialization/send error paths (`kafka/src/producer.rs`).
+- YAML conversion and validation (`crates/syngen-infrastructure/src/config/yaml`).
+- Generator constraint handling (`crates/syngen-infrastructure/src/capabilities/generators`).
+- Session state transitions (`crates/syngen-streaming/src/session.rs`).
+- Kafka serialization/send error paths (`crates/syngen-kafka/src/producer.rs`).
 
 ## Verification
 

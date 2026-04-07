@@ -15,11 +15,11 @@ Maintain clear boundaries between `core` (domain + ports), adapters (`infrastruc
 ## Key Files
 
 - `Cargo.toml` (workspace topology)
-- `core/src/ports.rs`
-- `core/src/application.rs`
-- `cli/src/main.rs`
-- `streaming/src/server.rs`
-- `kafka/src/producer.rs`
+- `crates/syngen-core/src/ports.rs`
+- `crates/syngen-core/src/application.rs`
+- `crates/syngen-cli/src/main.rs`
+- `crates/syngen-streaming/src/server.rs`
+- `crates/syngen-kafka/src/producer.rs`
 
 ## Workflow
 

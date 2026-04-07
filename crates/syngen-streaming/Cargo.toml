@@ -1,0 +1,32 @@
+[package]
+name = "syngen-streaming"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Streaming server with WebSocket, REST API, session management, and rate limiting"
+license.workspace = true
+
+[dependencies]
+syngen-core = { path = "../syngen-core" }
+syngen-infrastructure = { path = "../syngen-infrastructure" }
+tokio = { workspace = true }
+axum = { version = "0.8", features = ["ws"] }
+tokio-tungstenite = "0.26"
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors", "trace"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+dashmap = { workspace = true }
+tokio-util = "0.7"
+futures = { workspace = true }
+bytes = { workspace = true }
+async-trait = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros"] }

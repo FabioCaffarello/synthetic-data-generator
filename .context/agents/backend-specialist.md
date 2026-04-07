@@ -14,11 +14,11 @@ Implement robust backend behavior in CLI, streaming API, and adapter crates with
 
 ## Key Files
 
-- `cli/src/commands/*.rs`
-- `streaming/src/api.rs`
-- `streaming/src/server.rs`
-- `streaming/src/session.rs`
-- `core/src/lib.rs`
+- `crates/syngen-cli/src/commands/*.rs`
+- `crates/syngen-streaming/src/api.rs`
+- `crates/syngen-streaming/src/server.rs`
+- `crates/syngen-streaming/src/session.rs`
+- `crates/syngen-core/src/lib.rs`
 
 ## Workflow
 

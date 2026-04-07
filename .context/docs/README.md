@@ -13,26 +13,26 @@ Welcome to the repository knowledge base. Start with the project overview, then 
 - [Tooling & Productivity Guide](./tooling.md)
 
 ## Repository Snapshot
-- `AGENTS.md/`
-- `application/`
-- `Cargo.lock/`
-- `Cargo.toml/`
-- `CLAUDE.md/`
-- `cli/`
-- `CONTRIBUTING.md/`
-- `core/`
-- `docs/` — Living documentation produced by this tool.
+- `AGENTS.md`
+- `Cargo.lock`
+- `Cargo.toml`
+- `CLAUDE.md`
+- `CONTRIBUTING.md`
+- `crates/syngen-application/`
+- `crates/syngen-cli/`
+- `crates/syngen-core/`
+- `crates/syngen-infrastructure/`
+- `crates/syngen-kafka/`
+- `crates/syngen-streaming/`
+- `docs/` -- Living documentation produced by this tool.
 - `examples/`
-- `infrastructure/`
-- `kafka/`
-- `lefthook.yml/`
-- `Makefile/`
+- `lefthook.yml`
+- `Makefile`
 - `output/`
-- `README.md/`
-- `rustfmt.toml/`
-- `streaming/`
+- `README.md`
+- `rustfmt.toml`
 - `target/`
-- `TESTING.md/`
+- `TESTING.md`
 
 ## Document Map
 | Guide | File | Primary Inputs |

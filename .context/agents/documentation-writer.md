@@ -17,7 +17,7 @@ Document behavior that developers actually run: CLI usage, schema flow, crate bo
 - `README.md`
 - `CONTRIBUTING.md`
 - `TESTING.md`
-- `cli/src/commands/*.rs`
+- `crates/syngen-cli/src/commands/*.rs`
 - `.context/docs/*.md`
 
 ## Workflow

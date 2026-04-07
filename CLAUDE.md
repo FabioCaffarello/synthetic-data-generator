@@ -5,15 +5,15 @@
 This is a Rust workspace following **Clean Architecture + Domain-Driven Design**:
 
 ```
-core/           → Domain layer (entities, value objects, ports/interfaces, application services)
-infrastructure/ → Adapters (generators, exporters, storage, config parsing)
-application/    → Use case orchestration (ServiceContainer wiring infrastructure to core)
-cli/            → Binary: `syngen` CLI with subcommands (generate, validate, schema, init, serve, stream)
-streaming/      → WebSocket server with REST API, session management, rate limiting
-kafka/          → Kafka sink producer with pluggable partitioning strategies
+crates/syngen-core/           → Domain layer (entities, value objects, ports/interfaces, application services)
+crates/syngen-infrastructure/ → Adapters (generators, exporters, storage, config parsing)
+crates/syngen-application/    → Use case orchestration (ServiceContainer wiring infrastructure to core)
+crates/syngen-cli/            → Binary: `syngen` CLI with subcommands (generate, validate, schema, init, serve, stream)
+crates/syngen-streaming/      → WebSocket server with REST API, session management, rate limiting
+crates/syngen-kafka/          → Kafka sink producer with pluggable partitioning strategies
 ```
 
-Dependency rule: `cli` → `application` → `core` ← `infrastructure`
+Dependency rule: `syngen-cli` → `syngen-application` → `syngen-core` ← `syngen-infrastructure`
 
 ## Build & Test Commands
 
@@ -86,5 +86,5 @@ examples/configs/
 - Keep `output/` in `.gitignore` (generated data)
 - `Cargo.lock` is committed (binary project)
 - Run `cargo fmt` and `cargo clippy` before committing
-- All public types in `core/` must have `///` doc comments
+- All public types in `crates/syngen-core/` must have `///` doc comments
 - `unwrap()` in production code must have `// SAFETY:` comments

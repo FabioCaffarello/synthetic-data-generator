@@ -48,7 +48,7 @@ Primary steps:
 ## Internal Movement
 
 - Domain objects travel as strongly typed structs across crates.
-- Streaming uses session IDs and per-connection channels in `streaming/src/server.rs`.
+- Streaming uses session IDs and per-connection channels in `crates/syngen-streaming/src/server.rs`.
 - Kafka sink serializes each row as JSON payload bytes.
 
 ## External Integrations

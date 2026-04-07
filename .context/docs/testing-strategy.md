@@ -17,14 +17,14 @@ Tests are distributed across workspace crates with emphasis on domain correctnes
 
 - Unit tests in domain value objects/entities/services.
 - Adapter tests in infrastructure generators/exporters/schema modules.
-- Streaming lifecycle tests (`streaming/src/session.rs`, `streaming/src/rate_limiter.rs`).
-- Kafka partition/config behavior tests (`kafka/src/partitioner.rs`, `kafka/src/config.rs`).
+- Streaming lifecycle tests (`crates/syngen-streaming/src/session.rs`, `crates/syngen-streaming/src/rate_limiter.rs`).
+- Kafka partition/config behavior tests (`crates/syngen-kafka/src/partitioner.rs`, `crates/syngen-kafka/src/config.rs`).
 
 ## Commands
 
 - Full suite: `cargo test --workspace`
 - Make target: `make test`
-- Focused crate: `cargo test -p synthetic_data_infrastructure`
+- Focused crate: `cargo test -p syngen-infrastructure`
 - With output: `cargo test -- --nocapture`
 
 ## Quality Gates

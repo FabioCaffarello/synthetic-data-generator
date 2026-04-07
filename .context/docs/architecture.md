@@ -23,50 +23,50 @@ Top-level flow:
 
 ## Architectural Layers
 
-- `core/`: Domain model, application services, and ports.
-- `infrastructure/`: Adapters for generators, exporters, metrics, YAML parsing, and JSON Schema.
-- `cli/`: Command handlers and UX for local operation.
-- `streaming/`: Axum server (REST + WebSocket) for live sessions.
-- `kafka/`: Kafka sink implementing streaming port.
-- `application/`: Reserved for higher-level orchestration and future growth.
+- `crates/syngen-core/`: Domain model, application services, and ports.
+- `crates/syngen-infrastructure/`: Adapters for generators, exporters, metrics, YAML parsing, and JSON Schema.
+- `crates/syngen-cli/`: Command handlers and UX for local operation.
+- `crates/syngen-streaming/`: Axum server (REST + WebSocket) for live sessions.
+- `crates/syngen-kafka/`: Kafka sink implementing streaming port.
+- `crates/syngen-application/`: Reserved for higher-level orchestration and future growth.
 
 ## Detected Design Patterns
 
 | Pattern | Confidence | Locations | Description |
 |---------|------------|-----------|-------------|
-| Ports and Adapters | High | `core/src/ports.rs`, `infrastructure/src/capabilities/*`, `kafka/src/producer.rs` | Domain depends on traits; infra provides concrete adapters. |
-| Builder Pattern | High | `core/src/domain/entities.rs` re-exported via `DataSchemaBuilder`, `FieldDefinitionBuilder` | Fluent construction of schema definitions. |
-| Command Pattern (CLI) | High | `cli/src/commands/*.rs` | Each subcommand encapsulates execution logic. |
-| Session Manager | High | `streaming/src/session.rs` | Explicit lifecycle tracking for streaming sessions. |
+| Ports and Adapters | High | `crates/syngen-core/src/ports.rs`, `crates/syngen-infrastructure/src/capabilities/*`, `crates/syngen-kafka/src/producer.rs` | Domain depends on traits; infra provides concrete adapters. |
+| Builder Pattern | High | `crates/syngen-core/src/domain/entities.rs` re-exported via `DataSchemaBuilder`, `FieldDefinitionBuilder` | Fluent construction of schema definitions. |
+| Command Pattern (CLI) | High | `crates/syngen-cli/src/commands/*.rs` | Each subcommand encapsulates execution logic. |
+| Session Manager | High | `crates/syngen-streaming/src/session.rs` | Explicit lifecycle tracking for streaming sessions. |
 
 ## Entry Points
 
-- [`cli/src/main.rs`](../../cli/src/main.rs) - primary binary entry (`syngen`).
-- [`streaming/src/server.rs`](../../streaming/src/server.rs) - runtime server creation and route wiring.
-- [`kafka/src/producer.rs`](../../kafka/src/producer.rs) - streaming sink implementation for Kafka.
+- [`crates/syngen-cli/src/main.rs`](../../crates/syngen-cli/src/main.rs) - primary binary entry (`syngen`).
+- [`crates/syngen-streaming/src/server.rs`](../../crates/syngen-streaming/src/server.rs) - runtime server creation and route wiring.
+- [`crates/syngen-kafka/src/producer.rs`](../../crates/syngen-kafka/src/producer.rs) - streaming sink implementation for Kafka.
 
 ## Public API
 
 | Symbol | Type | Location |
 |--------|------|----------|
-| `DataGeneratorPort` | trait | `core/src/ports.rs` |
-| `DataExporterPort` | trait | `core/src/ports.rs` |
-| `StreamingSinkPort` | trait | `core/src/ports.rs` |
-| `SchemaService` | struct | `core/src/application.rs` |
-| `GenerationService` | struct | `core/src/application.rs` |
-| `DefaultDataGenerator` | struct | `infrastructure/src/capabilities/generators/data_generator.rs` |
-| `KafkaSink` | struct | `kafka/src/producer.rs` |
+| `DataGeneratorPort` | trait | `crates/syngen-core/src/ports.rs` |
+| `DataExporterPort` | trait | `crates/syngen-core/src/ports.rs` |
+| `StreamingSinkPort` | trait | `crates/syngen-core/src/ports.rs` |
+| `SchemaService` | struct | `crates/syngen-core/src/application.rs` |
+| `GenerationService` | struct | `crates/syngen-core/src/application.rs` |
+| `DefaultDataGenerator` | struct | `crates/syngen-infrastructure/src/capabilities/generators/data_generator.rs` |
+| `KafkaSink` | struct | `crates/syngen-kafka/src/producer.rs` |
 
 ## Internal System Boundaries
 
-- Domain boundary: `core/` owns invariants and contracts.
-- Adapter boundary: `infrastructure/`, `streaming/`, and `kafka/` implement external IO and runtime behavior.
-- CLI boundary: `cli/` converts user input into calls to adapters and domain types.
+- Domain boundary: `crates/syngen-core/` owns invariants and contracts.
+- Adapter boundary: `crates/syngen-infrastructure/`, `crates/syngen-streaming/`, and `crates/syngen-kafka/` implement external IO and runtime behavior.
+- CLI boundary: `crates/syngen-cli/` converts user input into calls to adapters and domain types.
 
 ## External Service Dependencies
 
-- Kafka via `rdkafka` (`kafka/` crate).
-- HTTP/WebSocket via `axum` (`streaming/` crate).
+- Kafka via `rdkafka` (`crates/syngen-kafka/`).
+- HTTP/WebSocket via `axum` (`crates/syngen-streaming/`).
 - Prometheus metrics exposition via infrastructure metrics capability.
 
 ## Key Decisions & Trade-offs
@@ -96,11 +96,11 @@ graph TD
 
 ## Top Directories Snapshot
 
-- `core/` - domain contracts and services.
-- `infrastructure/` - generation and adapter implementations.
-- `cli/` - command-line interface.
-- `streaming/` - server and session lifecycle.
-- `kafka/` - Kafka producer sink.
+- `crates/syngen-core/` - domain contracts and services.
+- `crates/syngen-infrastructure/` - generation and adapter implementations.
+- `crates/syngen-cli/` - command-line interface.
+- `crates/syngen-streaming/` - server and session lifecycle.
+- `crates/syngen-kafka/` - Kafka producer sink.
 - `examples/` - sample YAML configurations.
 
 ## Related Resources
