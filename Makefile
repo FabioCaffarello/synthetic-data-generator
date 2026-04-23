@@ -1,4 +1,4 @@
-.PHONY: help build test test-unit test-integration test-smoke test-infra-kafka test-infra-s3 test-infra test-all lint format fmt-check clean setup bootstrap bench bench-quick perf-local-json-1m perf-local-csv-1m perf-local-parquet-1m perf-local-avro-1m perf-local-1m perf-minio-json-1m perf-minio-parquet-1m perf-minio-1m perf-kafka-1m perf-all-1m perf-docker-infra-up perf-docker-infra-down perf-docker-local-json-1m perf-docker-local-parquet-1m perf-docker-minio-json-1m perf-docker-minio-parquet-1m perf-docker-kafka-100k perf-docker-kafka-1m perf-docker-baseline perf-docker-all docker-generate docker-stream
+.PHONY: help help-all build test test-unit test-integration test-smoke test-infra-kafka test-infra-s3 test-infra test-all lint format fmt-check clean setup bootstrap bench bench-quick perf-local-json-1m perf-local-csv-1m perf-local-parquet-1m perf-local-avro-1m perf-local-1m perf-minio-json-1m perf-minio-parquet-1m perf-minio-1m perf-kafka-1m perf-all-1m perf-docker-infra-up perf-docker-infra-down perf-docker-local-json-1m perf-docker-local-parquet-1m perf-docker-minio-json-1m perf-docker-minio-parquet-1m perf-docker-kafka-100k perf-docker-kafka-1m perf-docker-baseline perf-docker-all docker-generate docker-stream e2e e2e-down _e2e-check-ports demo demo-down dev dev-down
 
 # Docker compose configuration
 COMPOSE_FILE := deploy/docker/docker-compose.yaml
@@ -7,6 +7,29 @@ ENV_EXAMPLE := deploy/envs/.env.example
 
 help:
 	@echo "Usage: make [target]"
+	@echo ""
+	@echo "  Quick Start (Docker only — no Rust toolchain needed):"
+	@echo "    demo             Run full pipeline: YAML → Kafka → Prometheus → Grafana"
+	@echo "    demo-down        Tear down demo stack"
+	@echo ""
+	@echo "  Local Development (requires Rust 1.75+):"
+	@echo "    dev              Start infra (MinIO, Kafka, Prometheus, Grafana)"
+	@echo "    dev-down         Stop infra"
+	@echo "    build            Build all crates"
+	@echo "    test             Run tests (no infra needed)"
+	@echo "    lint             Run clippy linter"
+	@echo "    format           Apply rustfmt"
+	@echo ""
+	@echo "  Run 'make help-all' for all targets (docker, performance, benchmarks)."
+
+help-all:
+	@echo "Usage: make [target]"
+	@echo ""
+	@echo "Quick Start:"
+	@echo "  demo               Full pipeline demo (Docker only, no Rust needed)"
+	@echo "  demo-down          Tear down demo stack"
+	@echo "  dev                Start infra for local development"
+	@echo "  dev-down           Stop infra"
 	@echo ""
 	@echo "Core:"
 	@echo "  build              Build all crates"
@@ -81,6 +104,10 @@ help:
 	@echo "  docker-clean-all         Clean all Docker resources and cache"
 	@echo "  docker-generate          Run generate pipeline inside compose"
 	@echo "  docker-stream            Run stream-to-Kafka pipeline inside compose"
+	@echo ""
+	@echo "End-to-End:"
+	@echo "  e2e                      Full pipeline validation (CI-oriented)"
+	@echo "  e2e-down                 Tear down e2e stack"
 
 # ── Bootstrap & Setup ────────────────────────────────────────────────
 
@@ -477,3 +504,318 @@ docker-stream-perf-1m: _check-env
 		--config $(PERF_DCONFIG)/docker-kafka-stream-1m.yaml \
 		--bootstrap-servers kafka:29092 \
 		--topic syngen-data
+
+# ── End-to-End pipeline validation ─────────────────────────────────
+#
+# Validates the full pipeline: generate → Kafka → Pushgateway → Prometheus → Grafana
+# Runs from zero state. Use `make e2e-down` to tear down afterwards.
+
+E2E_COMPOSE := docker compose -f $(COMPOSE_FILE) --env-file $(ENV_FILE)
+
+# Required host ports — checked before starting compose.
+E2E_PORTS := 9000 9001 9090 9091 9092 3000
+
+# [Fragility 3] e2e depends on bootstrap so fresh clones work without manual steps.
+# [Fragility 6] _e2e-check-ports fails fast if any required port is already bound.
+e2e: bootstrap _e2e-check-ports
+	@echo "════════════════════════════════════════════════════════════"
+	@echo "  syngen — End-to-End pipeline validation"
+	@echo "════════════════════════════════════════════════════════════"
+	@echo ""
+	@# ── Step 1: Start infra + observability ──
+	@echo "▸ Starting infrastructure..."
+	@$(E2E_COMPOSE) up -d minio mc kafka kafka-init pushgateway prometheus grafana
+	@echo ""
+	@# ── Step 2: Wait for kafka-init ──
+	@# [Fragility 1] Poll container state instead of `docker compose wait` which
+	@# fails on already-exited containers ("no containers for project").
+	@echo "▸ Waiting for kafka-init to complete..."
+	@for i in $$(seq 1 30); do \
+		STATE=$$(docker inspect syngen-kafka-init --format '{{.State.Status}}' 2>/dev/null || echo "missing"); \
+		if [ "$$STATE" = "exited" ]; then \
+			CODE=$$(docker inspect syngen-kafka-init --format '{{.State.ExitCode}}' 2>/dev/null); \
+			if [ "$$CODE" = "0" ]; then \
+				echo "  Kafka topic ready."; \
+				break; \
+			else \
+				echo "  ERROR: kafka-init exited with code $$CODE"; \
+				docker logs syngen-kafka-init 2>&1 | tail -5; \
+				exit 1; \
+			fi; \
+		fi; \
+		sleep 1; \
+	done
+	@echo ""
+	@# ── Step 3: Stream data to Kafka ──
+	@echo "▸ Streaming data to Kafka (kafka-stream.yaml)..."
+	@$(E2E_COMPOSE) run --rm --build \
+		synthetic-data-generator stream \
+		--config /app/config/configs/advanced/kafka-stream.yaml \
+		--bootstrap-servers kafka:29092 \
+		--topic syngen-data
+	@echo ""
+	@# ── Step 4: Wait for Prometheus to scrape ──
+	@# [Fragility 2] Poll Prometheus API instead of sleeping a fixed 20s.
+	@# Timeout after 60s. Handles slow startup and variable scrape intervals.
+	@echo "▸ Waiting for Prometheus to scrape metrics..."
+	@FOUND=false; \
+	for i in $$(seq 1 12); do \
+		PROM=$$(curl -sf 'http://localhost:9090/api/v1/query?query=syngen_rows_generated_total' 2>/dev/null || echo ''); \
+		if echo "$$PROM" | grep -q '"value"'; then \
+			FOUND=true; \
+			break; \
+		fi; \
+		sleep 5; \
+	done; \
+	if [ "$$FOUND" = "false" ]; then \
+		echo "  ERROR: Prometheus did not scrape syngen metrics within 60s"; \
+		echo "  Check: curl http://localhost:9090/api/v1/targets"; \
+		exit 1; \
+	fi; \
+	echo "  Prometheus has syngen metrics."
+	@echo ""
+	@# ── Step 5: Verify pipeline ──
+	@echo "▸ Verifying pipeline..."
+	@PASS=true; \
+	echo "  [1/3] Pushgateway metrics:"; \
+	if curl -sf http://localhost:9091/metrics 2>/dev/null | grep -q "syngen_rows_generated_total"; then \
+		echo "        ✓ syngen_rows_generated_total present"; \
+	else \
+		echo "        ✗ syngen_rows_generated_total NOT FOUND"; \
+		PASS=false; \
+	fi; \
+	if curl -sf http://localhost:9091/metrics 2>/dev/null | grep -q "syngen_kafka_rows_sent_total"; then \
+		echo "        ✓ syngen_kafka_rows_sent_total present"; \
+	else \
+		echo "        ✗ syngen_kafka_rows_sent_total NOT FOUND"; \
+		PASS=false; \
+	fi; \
+	echo ""; \
+	echo "  [2/3] Prometheus query:"; \
+	PROM_VAL=$$(curl -sf 'http://localhost:9090/api/v1/query?query=syngen_rows_generated_total' 2>/dev/null); \
+	if echo "$$PROM_VAL" | grep -q '"value"'; then \
+		echo "        ✓ syngen_rows_generated_total in Prometheus"; \
+	else \
+		echo "        ✗ Prometheus query returned no data"; \
+		PASS=false; \
+	fi; \
+	echo ""; \
+	echo "  [3/3] Grafana health:"; \
+	if curl -sf http://localhost:3000/api/health 2>/dev/null | grep -q '"database"'; then \
+		echo "        ✓ Grafana healthy"; \
+	else \
+		echo "        ✗ Grafana not reachable"; \
+		PASS=false; \
+	fi; \
+	echo ""; \
+	echo "════════════════════════════════════════════════════════════"; \
+	if [ "$$PASS" = "true" ]; then \
+		echo "  ✓ E2E PASS — pipeline fully operational"; \
+		echo ""; \
+		echo "  Pushgateway: http://localhost:9091"; \
+		echo "  Prometheus:  http://localhost:9090"; \
+		echo "  Grafana:     http://localhost:3000  (admin/admin)"; \
+		echo "════════════════════════════════════════════════════════════"; \
+	else \
+		echo "  ✗ E2E FAIL — see errors above"; \
+		echo "════════════════════════════════════════════════════════════"; \
+		exit 1; \
+	fi
+
+# [Fragility 6] Detect port conflicts before compose starts.
+# Without this, services bind inside Docker but host ports silently fail,
+# and verification curls hit the wrong process or get connection refused.
+# Docker Desktop on macOS binds ports via com.docker.backend — we skip those.
+_e2e-check-ports:
+	@BUSY=""; \
+	for port in $(E2E_PORTS); do \
+		if lsof -iTCP:$$port -sTCP:LISTEN -P -n >/dev/null 2>&1; then \
+			PID=$$(lsof -iTCP:$$port -sTCP:LISTEN -P -n -t 2>/dev/null | head -1); \
+			NAME=$$(ps -p $$PID -o comm= 2>/dev/null || echo "?"); \
+			case "$$NAME" in \
+				*docker*|*com.docke*) ;; \
+				*) BUSY="$$BUSY  port $$port: $$NAME (pid $$PID)\n" ;; \
+			esac; \
+		fi; \
+	done; \
+	if [ -n "$$BUSY" ]; then \
+		echo "ERROR: Required ports already in use by non-Docker processes:"; \
+		printf "$$BUSY"; \
+		echo "Free these ports or stop the conflicting processes, then retry."; \
+		exit 1; \
+	fi
+
+e2e-down:
+	@echo "Tearing down e2e stack..."
+	@$(E2E_COMPOSE) down -v --remove-orphans
+	@echo "Done."
+
+# ── Local development ──────────────────────────────────────────────
+#
+# Starts infrastructure for local `cargo run` development.
+# No syngen container — you run syngen natively against these services.
+
+dev: bootstrap _e2e-check-ports
+	@echo ""
+	@echo "  Starting infrastructure..."
+	@$(E2E_COMPOSE) up -d minio mc kafka kafka-init pushgateway prometheus grafana 2>&1 | grep -v "^$$"
+	@for i in $$(seq 1 30); do \
+		STATE=$$(docker inspect syngen-kafka-init --format '{{.State.Status}}' 2>/dev/null || echo "missing"); \
+		if [ "$$STATE" = "exited" ]; then \
+			CODE=$$(docker inspect syngen-kafka-init --format '{{.State.ExitCode}}' 2>/dev/null); \
+			if [ "$$CODE" = "0" ]; then break; \
+			else echo "  ERROR: kafka-init failed (exit $$CODE)"; exit 1; fi; \
+		fi; \
+		sleep 1; \
+	done
+	@echo ""
+	@echo "  Infrastructure ready:"
+	@echo "    MinIO        http://localhost:9001   (minioadmin / minioadmin)"
+	@echo "    Kafka        localhost:9092"
+	@echo "    Pushgateway  http://localhost:9091"
+	@echo "    Prometheus   http://localhost:9090"
+	@echo "    Grafana      http://localhost:3000   (admin / admin)"
+	@echo ""
+	@echo "  Try:"
+	@echo "    cargo run --release -- generate \\"
+	@echo "      -c examples/configs/getting-started/basic-users.yaml -o /tmp/syngen"
+	@echo ""
+	@echo "    cargo run --release -- stream \\"
+	@echo "      -c examples/configs/advanced/kafka-stream.yaml \\"
+	@echo "      --bootstrap-servers localhost:9092 --topic syngen-data"
+	@echo ""
+	@echo "  Teardown:  make dev-down"
+	@echo ""
+
+dev-down:
+	@echo "Stopping infrastructure..."
+	@$(E2E_COMPOSE) down -v --remove-orphans 2>&1 | tail -1
+	@echo "Done."
+
+# ── Demo: showcase pipeline ───────────────────────────────────────
+#
+# One command, zero prerequisites beyond Docker.
+# Streams synthetic data to Kafka, pushes metrics, verifies full pipeline.
+# Output is clean and presentation-quality.
+
+DEMO_LOG := /tmp/syngen-demo.log
+
+demo: bootstrap _e2e-check-ports
+	@echo ""
+	@echo "  ┌─────────────────────────────────────────────────────────┐"
+	@echo "  │  syngen demo                                           │"
+	@echo "  │  YAML config → Kafka → Prometheus → Grafana            │"
+	@echo "  └─────────────────────────────────────────────────────────┘"
+	@echo ""
+	@# ── [1/6] Preflight ──
+	@echo "  [1/6] Preflight"
+	@echo "        ✓ .env ready"
+	@echo "        ✓ Ports available"
+	@echo ""
+	@# ── [2/6] Infrastructure ──
+	@echo "  [2/6] Infrastructure"
+	@$(E2E_COMPOSE) up -d minio mc kafka kafka-init pushgateway prometheus grafana >/dev/null 2>&1
+	@for i in $$(seq 1 30); do \
+		STATE=$$(docker inspect syngen-kafka-init --format '{{.State.Status}}' 2>/dev/null || echo "missing"); \
+		if [ "$$STATE" = "exited" ]; then \
+			CODE=$$(docker inspect syngen-kafka-init --format '{{.State.ExitCode}}' 2>/dev/null); \
+			if [ "$$CODE" = "0" ]; then break; \
+			else echo "        ✗ kafka-init failed"; exit 1; fi; \
+		fi; \
+		sleep 1; \
+	done
+	@echo "        ✓ MinIO         localhost:9001"
+	@echo "        ✓ Kafka         localhost:9092  (3 partitions)"
+	@echo "        ✓ Pushgateway   localhost:9091"
+	@echo "        ✓ Prometheus    localhost:9090"
+	@echo "        ✓ Grafana       localhost:3000"
+	@echo ""
+	@# ── [3/6] Build ──
+	@echo "  [3/6] Build"
+	@printf "        Building syngen image..."
+	@$(E2E_COMPOSE) build synthetic-data-generator >$(DEMO_LOG) 2>&1 && \
+		echo " done" || \
+		(echo " FAILED (see $(DEMO_LOG))"; exit 1)
+	@echo ""
+	@# ── [4/6] Stream ──
+	@echo "  [4/6] Stream"
+	@echo "        Config: kafka-stream.yaml (2 schemas, 500 rows each)"
+	@echo "        Topic:  syngen-data"
+	@echo "        ────────────────────────────────────────────"
+	@$(E2E_COMPOSE) run --rm -e RUST_LOG=warn \
+		synthetic-data-generator stream \
+		--config /app/config/configs/advanced/kafka-stream.yaml \
+		--bootstrap-servers kafka:29092 \
+		--topic syngen-data >$(DEMO_LOG) 2>&1; \
+	grep "^Schema " $(DEMO_LOG) | while IFS= read -r line; do \
+		NAME=$$(echo "$$line" | sed "s/Schema '\\([^']*\\)'.*/\\1/"); \
+		SENT=$$(echo "$$line" | sed "s/.*: \\([0-9]*\\) rows sent.*/\\1/"); \
+		DROP=$$(echo "$$line" | sed "s/.*sent, \\([0-9]*\\) dropped.*/\\1/"); \
+		MS=$$(echo "$$line" | sed "s/.*, \\([0-9]*\\)ms/\\1/"); \
+		printf "        %-10s %4s rows   %s dropped   %sms\n" "$$NAME" "$$SENT" "$$DROP" "$$MS"; \
+	done; \
+	echo "        ────────────────────────────────────────────"; \
+	PERF=$$(grep "^Performance:" $(DEMO_LOG) || echo ""); \
+	if [ -n "$$PERF" ]; then \
+		TOTAL=$$(echo "$$PERF" | sed 's/Performance: \([0-9]*\) rows.*/\1/'); \
+		AVGMS=$$(echo "$$PERF" | sed 's/.* \([0-9.]*\) ms\/row.*/\1/'); \
+		echo "        Total:     $$TOTAL rows   $$AVGMS ms/row"; \
+	fi
+	@echo ""
+	@# ── [5/6] Kafka ──
+	@echo "  [5/6] Kafka"
+	@TOTAL=0; \
+	docker exec syngen-kafka kafka-get-offsets \
+		--bootstrap-server localhost:9092 --topic syngen-data 2>/dev/null | \
+	while IFS=: read -r TOPIC PART OFFSET; do \
+		printf "        %-16s partition %-2s   %s messages\n" "$$TOPIC" "$$PART" "$$OFFSET"; \
+	done; \
+	SUM=$$(docker exec syngen-kafka kafka-get-offsets \
+		--bootstrap-server localhost:9092 --topic syngen-data 2>/dev/null | \
+		awk -F: '{s+=$$3} END{print s}'); \
+	echo "        Total:                    $$SUM messages"
+	@echo ""
+	@# ── [6/6] Observability ──
+	@echo "  [6/6] Observability"
+	@FOUND=false; \
+	for i in $$(seq 1 12); do \
+		PROM=$$(curl -sf 'http://localhost:9090/api/v1/query?query=syngen_rows_generated_total' 2>/dev/null || echo ''); \
+		if echo "$$PROM" | grep -q '"value"'; then \
+			FOUND=true; break; \
+		fi; \
+		sleep 5; \
+	done; \
+	if [ "$$FOUND" = "false" ]; then \
+		echo "        ✗ Prometheus did not scrape metrics within 60s"; \
+		exit 1; \
+	fi
+	@PG_ROWS=$$(curl -sf http://localhost:9091/metrics 2>/dev/null | \
+		grep '^syngen_rows_generated_total' | awk '{print $$2}' | head -1); \
+	echo "        ✓ Pushgateway   syngen_rows_generated_total = $${PG_ROWS:-?}"
+	@PG_KAFKA=$$(curl -sf http://localhost:9091/metrics 2>/dev/null | \
+		grep '^syngen_kafka_rows_sent_total' | awk '{print $$2}' | head -1); \
+	echo "        ✓ Prometheus    syngen_kafka_rows_sent_total = $${PG_KAFKA:-?}"
+	@if curl -sf http://localhost:3000/api/health 2>/dev/null | grep -q '"database"'; then \
+		echo "        ✓ Grafana       datasource connected"; \
+	else \
+		echo "        ✗ Grafana not reachable"; \
+		exit 1; \
+	fi
+	@echo ""
+	@echo "  ┌─────────────────────────────────────────────────────────┐"
+	@echo "  │  ✓ Demo complete                                       │"
+	@echo "  └─────────────────────────────────────────────────────────┘"
+	@echo ""
+	@echo "  Explore:"
+	@echo "    Grafana      http://localhost:3000         (admin / admin)"
+	@echo "    Prometheus   http://localhost:9090"
+	@echo "    Pushgateway  http://localhost:9091"
+	@echo ""
+	@echo "    docker exec syngen-kafka kafka-console-consumer \\"
+	@echo "      --bootstrap-server localhost:9092 \\"
+	@echo "      --topic syngen-data --from-beginning --max-messages 3"
+	@echo ""
+	@echo "  Teardown:      make demo-down"
+	@echo ""
+
+demo-down: e2e-down

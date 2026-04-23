@@ -1,5 +1,5 @@
 # Service roles:
-#   Core infra (always started):  minio, mc, kafka
+#   Core infra (always started):  minio, mc, kafka, kafka-init
 #   One-shot jobs:                synthetic-data-generator (run + exit)
 #   Long-running servers:         synthetic-data-server (REST/WebSocket API)
 #   Observability stack:          pushgateway, prometheus, grafana
@@ -48,14 +48,33 @@ services:
     container_name: mc
     env_file:
       - ../envs/.env
-    entrypoint: >
-      /bin/sh -c "
-      /usr/bin/mc alias set minio http://minio:9000 $${AWS_ACCESS_KEY_ID} $${AWS_SECRET_ACCESS_KEY} &&
-      /usr/bin/mc mb --ignore-existing minio/syngen &&
-      /usr/bin/mc mb --ignore-existing minio/syngen-perf &&
-      echo 'MinIO buckets syngen + syngen-perf ready.' ;
-      exit 0;
-      "
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        /usr/bin/mc alias set minio http://minio:9000 $${AWS_ACCESS_KEY_ID} $${AWS_SECRET_ACCESS_KEY} &&
+        /usr/bin/mc mb --ignore-existing minio/syngen &&
+        /usr/bin/mc mb --ignore-existing minio/syngen-perf &&
+        echo 'MinIO buckets syngen + syngen-perf ready.'
+    networks:
+      - syngen-network
+
+  # Init container: creates Kafka topics with explicit config then exits
+  kafka-init:
+    image: confluentinc/cp-kafka:7.7.0
+    container_name: syngen-kafka-init
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        echo 'Creating Kafka topics...' &&
+        kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists \
+          --topic syngen-data --partitions 3 --replication-factor 1 \
+          --config retention.ms=604800000 &&
+        echo 'Topic syngen-data ready (3 partitions, 7d retention).'
     networks:
       - syngen-network
 
@@ -101,6 +120,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
 
   # Long-running server: REST API + WebSocket + /metrics endpoint
   synthetic-data-server:
@@ -176,8 +197,7 @@ services:
       - syngen-network
     restart: unless-stopped
     depends_on:
-      synthetic-data-server:
-        condition: service_healthy
+      - pushgateway
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--storage.tsdb.path=/prometheus'
