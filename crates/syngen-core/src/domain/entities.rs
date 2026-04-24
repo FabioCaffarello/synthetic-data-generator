@@ -130,8 +130,10 @@ pub struct DataSchema {
     /// Unique identifier for the schema
     pub id: Uuid,
 
-    /// Schema name and version
+    /// Schema name (used as table/topic name in exports)
     pub name: String,
+
+    /// Semantic version string (e.g. "1.0")
     pub version: String,
 
     /// Field definitions

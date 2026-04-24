@@ -256,27 +256,39 @@ pub struct ObjectField {
 /// Name generation types
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum NameType {
+    /// First name only (e.g. "Alice")
     First,
+    /// Last name only (e.g. "Smith")
     Last,
+    /// Full name (e.g. "Alice Smith")
     Full,
 }
 
 /// Address generation types
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum AddressType {
+    /// Street address (e.g. "123 Main St")
     Street,
+    /// City name
     City,
+    /// State or province
     State,
+    /// Country name
     Country,
+    /// Postal/zip code
     ZipCode,
+    /// Complete formatted address
     Full,
 }
 
 /// Phone number formats
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum PhoneFormat {
+    /// US format (e.g. "(555) 123-4567")
     US,
+    /// International format with country code (e.g. "+1-555-123-4567")
     International,
+    /// Custom format string
     Custom(String),
 }
 
@@ -295,12 +307,16 @@ pub enum ValueTransform {
     Math(MathOperation),
 }
 
-/// Mathematical operations
+/// Mathematical operations for numeric value transforms
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum MathOperation {
+    /// Add a constant value
     Add(f64),
+    /// Subtract a constant value
     Subtract(f64),
+    /// Multiply by a constant factor
     Multiply(f64),
+    /// Divide by a constant divisor
     Divide(f64),
 }
 

@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation
+    url: https://github.com/fabio-caffarello/syngen/tree/main/docs
+    about: Check the docs before opening an issue
+  - name: YAML Config Reference
+    url: https://github.com/fabio-caffarello/syngen/blob/main/docs/YAML-CONFIG-REFERENCE.md
+    about: Full YAML configuration reference
+  - name: Example Configs
+    url: https://github.com/fabio-caffarello/syngen/tree/main/examples/configs
+    about: Browse example configurations for common use cases

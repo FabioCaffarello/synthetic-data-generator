@@ -81,6 +81,8 @@ syngen validate --config examples/configs/getting-started/basic-users.yaml --ver
 syngen schema --config examples/configs/getting-started/basic-users.yaml --output schema.json
 ```
 
+> Browse the full [example configs catalog](examples/configs/README.md) for IoT, financial, e-commerce, API load-testing, and high-volume benchmark scenarios.
+
 ### Stream to Kafka
 
 ```bash
