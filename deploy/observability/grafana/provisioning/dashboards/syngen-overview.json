@@ -265,7 +265,7 @@
           "targets": [
             {
               "expr": "topk(3, syngen_rows_per_second{job=\"syngen_perf\"})",
-              "legendFormat": "{{command}}/{{scenario}}",
+              "legendFormat": "{{scenario}}",
               "refId": "A"
             }
           ],
@@ -325,7 +325,7 @@
           "targets": [
             {
               "expr": "syngen_run_completed_timestamp_seconds{job=\"syngen_perf\"} * 1000",
-              "legendFormat": "{{command}}/{{scenario}}",
+              "legendFormat": "{{scenario}}",
               "refId": "A"
             }
           ],

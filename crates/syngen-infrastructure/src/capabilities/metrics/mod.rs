@@ -4,4 +4,4 @@
 
 pub mod prometheus;
 
-pub use self::prometheus::PrometheusMetrics;
+pub use self::prometheus::{get_memory_usage_bytes, PrometheusMetrics};

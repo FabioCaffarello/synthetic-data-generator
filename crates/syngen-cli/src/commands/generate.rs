@@ -38,6 +38,9 @@ impl GenerateCommand {
         let mut container = ServiceContainer::from_yaml(&self.config)?;
         println!("✅ Configuration is valid!");
 
+        // Sample initial RSS
+        container.metrics().record_rss();
+
         // Apply CLI overrides
         if let Some(row_count) = self.row_count {
             container.config_mut().generation.row_count = row_count;
@@ -48,6 +51,9 @@ impl GenerateCommand {
 
         // Run the canonical generate → transform → export pipeline
         let results = container.generate_all(self.output.as_deref()).await?;
+
+        // Sample peak RSS after generation
+        container.metrics().record_rss();
 
         for r in &results {
             println!("\n📊 Schema: {}", r.schema_name);

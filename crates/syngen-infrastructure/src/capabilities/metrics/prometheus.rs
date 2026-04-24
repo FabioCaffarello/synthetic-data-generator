@@ -27,6 +27,9 @@ pub struct PrometheusMetrics {
     // Gauges
     active_sessions: AtomicUsize,
 
+    // Memory tracking
+    peak_rss_bytes: AtomicU64,
+
     // Histograms (simplified bucket-based)
     generation_durations: Mutex<Vec<f64>>,
     export_durations: Mutex<Vec<f64>>,
@@ -43,6 +46,65 @@ pub struct PrometheusMetrics {
     kafka_flush_duration_total_ms: AtomicU64,
 }
 
+/// Get current process RSS memory usage in bytes.
+///
+/// Uses platform-specific APIs: `mach_task_info` on macOS, `/proc/self/statm` on Linux.
+/// Returns 0 if memory info is unavailable.
+pub fn get_memory_usage_bytes() -> u64 {
+    #[cfg(target_os = "macos")]
+    {
+        use std::mem;
+        extern "C" {
+            fn mach_task_self() -> u32;
+            fn task_info(
+                target_task: u32,
+                flavor: u32,
+                task_info_out: *mut LibcTaskBasicInfo,
+                task_info_count: *mut u32,
+            ) -> i32;
+        }
+        #[repr(C)]
+        struct LibcTaskBasicInfo {
+            virtual_size: u64,
+            resident_size: u64,
+            resident_size_max: u64,
+            user_time: [u32; 2],
+            system_time: [u32; 2],
+            policy: i32,
+            suspend_count: i32,
+        }
+        // SAFETY: mem::zeroed() is safe for this FFI data structure (all fields are primitive)
+        let mut info: LibcTaskBasicInfo = unsafe { mem::zeroed() };
+        let mut count = (mem::size_of::<LibcTaskBasicInfo>() / mem::size_of::<u32>()) as u32;
+        // SAFETY: FFI call to mach_task_info; mach_task_self() returns current task port
+        let kr = unsafe {
+            task_info(
+                mach_task_self(),
+                20, // MACH_TASK_BASIC_INFO
+                &mut info as *mut _ as *mut _,
+                &mut count,
+            )
+        };
+        if kr == 0 {
+            info.resident_size
+        } else {
+            0
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read_to_string("/proc/self/statm")
+            .ok()
+            .and_then(|s| s.split_whitespace().nth(1)?.parse::<u64>().ok())
+            .map(|pages| pages * 4096)
+            .unwrap_or(0)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        0
+    }
+}
+
 impl PrometheusMetrics {
     pub fn new() -> Self {
         Self {
@@ -54,6 +116,7 @@ impl PrometheusMetrics {
             export_size_total_bytes: AtomicU64::new(0),
             export_time_total_ms: AtomicU64::new(0),
             active_sessions: AtomicUsize::new(0),
+            peak_rss_bytes: AtomicU64::new(0),
             generation_durations: Mutex::new(Vec::new()),
             export_durations: Mutex::new(Vec::new()),
             kafka_batches_total: AtomicU64::new(0),
@@ -93,6 +156,12 @@ impl PrometheusMetrics {
             .fetch_add(duration_ms, Ordering::Relaxed);
     }
 
+    /// Record current RSS memory, keeping the peak value
+    pub fn record_rss(&self) {
+        let current = get_memory_usage_bytes();
+        self.peak_rss_bytes.fetch_max(current, Ordering::Relaxed);
+    }
+
     /// Render metrics in Prometheus text exposition format, optionally with a
     /// completion timestamp gauge (used when pushing to Pushgateway).
     pub fn render_with_timestamp(&self, include_timestamp: bool) -> String {
@@ -121,6 +190,7 @@ impl PrometheusMetrics {
         let export_bytes = self.export_size_total_bytes.load(Ordering::Relaxed);
         let export_time = self.export_time_total_ms.load(Ordering::Relaxed);
         let sessions = self.active_sessions.load(Ordering::Relaxed);
+        let peak_rss = self.peak_rss_bytes.load(Ordering::Relaxed);
 
         // Kafka metrics
         let k_batches = self.kafka_batches_total.load(Ordering::Relaxed);
@@ -226,7 +296,11 @@ impl PrometheusMetrics {
              \n\
              # HELP syngen_kafka_flush_avg_ms Average Kafka flush duration in milliseconds\n\
              # TYPE syngen_kafka_flush_avg_ms gauge\n\
-             syngen_kafka_flush_avg_ms {avg_flush_ms:.2}\n"
+             syngen_kafka_flush_avg_ms {avg_flush_ms:.2}\n\
+             \n\
+             # HELP syngen_peak_rss_bytes Peak resident set size in bytes\n\
+             # TYPE syngen_peak_rss_bytes gauge\n\
+             syngen_peak_rss_bytes {peak_rss}\n"
         )
     }
 }

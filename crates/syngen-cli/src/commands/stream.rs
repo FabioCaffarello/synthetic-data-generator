@@ -58,6 +58,9 @@ impl StreamCommand {
             "Starting Kafka delivery"
         );
 
+        // Sample initial RSS
+        container.metrics().record_rss();
+
         // Resolve batch size: CLI override > YAML generation.batch_size > default 1000
         let batch_size = self
             .batch_size
@@ -69,6 +72,9 @@ impl StreamCommand {
             .stream_to_kafka(&delivery_config, self.row_count, batch_size)
             .await
             .map_err(|e| anyhow::anyhow!("Kafka streaming failed: {}", e))?;
+
+        // Sample peak RSS after streaming
+        container.metrics().record_rss();
 
         for r in &results {
             println!(

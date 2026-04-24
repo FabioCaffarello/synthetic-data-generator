@@ -37,7 +37,7 @@
       "targets": [
         {
           "expr": "syngen_rows_per_second{job=\"syngen_perf\"}",
-          "legendFormat": "{{command}} / {{scenario}}",
+          "legendFormat": "{{scenario}}",
           "refId": "A"
         }
       ],
@@ -47,9 +47,9 @@
             "mode": "absolute",
             "steps": [
               { "color": "red", "value": null },
-              { "color": "orange", "value": 10000 },
-              { "color": "yellow", "value": 100000 },
-              { "color": "green", "value": 200000 }
+              { "color": "orange", "value": 100000 },
+              { "color": "yellow", "value": 300000 },
+              { "color": "green", "value": 500000 }
             ]
           },
           "unit": "short",
@@ -77,7 +77,7 @@
       "targets": [
         {
           "expr": "syngen_rows_generated_total{job=\"syngen_perf\"}",
-          "legendFormat": "{{command}} / {{scenario}}",
+          "legendFormat": "{{scenario}}",
           "refId": "A"
         }
       ],
@@ -115,7 +115,7 @@
       "targets": [
         {
           "expr": "syngen_rows_generated_total{job=\"syngen_perf\"} / syngen_rows_per_second{job=\"syngen_perf\"}",
-          "legendFormat": "{{command}} / {{scenario}}",
+          "legendFormat": "{{scenario}}",
           "refId": "A"
         }
       ],
@@ -298,7 +298,7 @@
       "targets": [
         {
           "expr": "syngen_generation_avg_ms{job=\"syngen_perf\"}",
-          "legendFormat": "{{command}} / {{scenario}}",
+          "legendFormat": "{{scenario}}",
           "refId": "A"
         }
       ],
@@ -338,7 +338,7 @@
       "targets": [
         {
           "expr": "syngen_run_completed_timestamp_seconds{job=\"syngen_perf\"} * 1000",
-          "legendFormat": "{{command}} / {{scenario}}",
+          "legendFormat": "{{scenario}}",
           "refId": "A"
         }
       ],
