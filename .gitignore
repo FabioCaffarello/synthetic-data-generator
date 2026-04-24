@@ -43,6 +43,10 @@ Thumbs.db
 # Archive artifacts
 *.zip
 
+# Article assets (screenshots, drafts — kept locally, not in repo)
+/article-assets/
+/docs/articles/
+
 # Loose root output files (use output/ or /tmp/)
 /users.json
 /config.yaml
