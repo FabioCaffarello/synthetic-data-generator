@@ -35,7 +35,7 @@ jobs:
       - name: Build release binary
         run: cargo build --release --target ${{ matrix.target }} --bin syngen
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: syngen-${{ matrix.target }}
           path: target/${{ matrix.target }}/release/syngen
